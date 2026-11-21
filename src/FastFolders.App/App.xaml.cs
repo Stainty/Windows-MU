@@ -140,6 +140,11 @@ namespace FastFolders.App
             // 8. Initialize Tray Icon
             _trayManager = new TrayIconManager();
             _trayManager.ExitRequested += OnExitRequested;
+            _trayManager.ExplorerRestarted += () =>
+            {
+                _library?.Log("[App] Обнаружен перезапуск explorer.exe (TaskbarCreated). Восстановление рабочего стола и значков.");
+                _hoverManager?.RefreshDesktopFolders();
+            };
 
             _trayManager.ShowNotification(
                 "FastFolders запущен",

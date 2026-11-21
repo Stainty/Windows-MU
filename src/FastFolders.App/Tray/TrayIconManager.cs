@@ -13,8 +13,10 @@ namespace FastFolders.App.Tray
     {
         private readonly NotifyIcon _notifyIcon;
         private SettingsWindow? _settingsWindow;
+        private TaskbarCreatedListener? _taskbarListener;
 
         public event Action? ExitRequested;
+        public event Action? ExplorerRestarted;
 
         public TrayIconManager()
         {
@@ -33,6 +35,26 @@ namespace FastFolders.App.Tray
 
             _notifyIcon.ContextMenuStrip = contextMenu;
             _notifyIcon.DoubleClick += (s, e) => OpenSettings();
+
+            // Hook TaskbarCreated message to survive Explorer restarts
+            try
+            {
+                _taskbarListener = new TaskbarCreatedListener(OnTaskbarCreated);
+            }
+            catch { }
+        }
+
+        private void OnTaskbarCreated()
+        {
+            try
+            {
+                _notifyIcon.Visible = false;
+                _notifyIcon.Icon = IconComposer.CreateTrayIcon();
+                _notifyIcon.Visible = true;
+            }
+            catch { }
+
+            ExplorerRestarted?.Invoke();
         }
 
         public void OpenLibrary()
@@ -76,8 +98,39 @@ namespace FastFolders.App.Tray
 
         public void Dispose()
         {
+            _taskbarListener?.Dispose();
             _notifyIcon.Visible = false;
             _notifyIcon.Dispose();
+        }
+    }
+
+    internal class TaskbarCreatedListener : NativeWindow, IDisposable
+    {
+        [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Auto)]
+        static extern uint RegisterWindowMessage(string lpString);
+
+        private readonly uint _msgTaskbarCreated;
+        private readonly Action _onTaskbarCreated;
+
+        public TaskbarCreatedListener(Action onTaskbarCreated)
+        {
+            _onTaskbarCreated = onTaskbarCreated;
+            _msgTaskbarCreated = RegisterWindowMessage("TaskbarCreated");
+            CreateHandle(new CreateParams());
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg != 0 && m.Msg == _msgTaskbarCreated)
+            {
+                _onTaskbarCreated();
+            }
+            base.WndProc(ref m);
+        }
+
+        public void Dispose()
+        {
+            DestroyHandle();
         }
     }
 }
