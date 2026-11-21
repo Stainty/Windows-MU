@@ -149,7 +149,9 @@ namespace FastFolders.App.Views
                 string icoPath = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "FastFolders", "Cache", "Icons", "test_preview.ico");
-                FastFolders.App.Icons.IconComposer.UpdateContainerIcon(newStyle, icoPath);
+                var dbItems = _library.Database.GetItemsByFolderId(_folder.Id);
+                var itemPaths = dbItems?.Select(i => _library.GetItemFullPath(i)).Where(p => !string.IsNullOrEmpty(p)).Take(4).ToList();
+                FastFolders.App.Icons.IconComposer.UpdateContainerIcon(newStyle, icoPath, itemPaths);
             }
         }
 

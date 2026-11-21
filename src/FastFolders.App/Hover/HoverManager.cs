@@ -1,0 +1,224 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using FastFolders.App.Views;
+using FastFolders.Core.Desktop;
+using FastFolders.Core.Lifecycle;
+using FastFolders.Core.Models;
+using FastFolders.Core.Storage;
+
+namespace FastFolders.App.Hover
+{
+    public class HoverManager : IDisposable
+    {
+        private readonly LibraryManager _library;
+        private readonly DesktopWatcher _desktopWatcher;
+        private readonly HoverPanelWindow _panel;
+        private readonly DispatcherTimer _timer;
+
+        private List<DesktopItemInfo> _desktopFastFolders = new();
+        private DesktopItemInfo? _hoveredItem;
+        private DateTime _hoverStartTime = DateTime.MinValue;
+        private bool _isPanelShown = false;
+        private int _ticksSinceRefresh = 0;
+
+        [DllImport("user32.dll")]
+        static extern bool GetCursorPos(out POINT lpPoint);
+
+        [DllImport("shell32.dll", CharSet = CharSet.Auto)]
+        static extern IntPtr SHGetFileInfo(string pszPath, uint dwFileAttributes, ref SHFILEINFO psfi, uint cbFileInfo, uint uFlags);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        static extern bool DestroyIcon(IntPtr hIcon);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct POINT
+        {
+            public int x;
+            public int y;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        struct SHFILEINFO
+        {
+            public IntPtr hIcon;
+            public int iIcon;
+            public uint dwAttributes;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+            public string szDisplayName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)]
+            public string szTypeName;
+        }
+
+        public HoverManager(LibraryManager library, DesktopWatcher desktopWatcher)
+        {
+            _library = library;
+            _desktopWatcher = desktopWatcher;
+            _panel = new HoverPanelWindow();
+
+            _timer = new DispatcherTimer(DispatcherPriority.Render)
+            {
+                Interval = TimeSpan.FromMilliseconds(40)
+            };
+            _timer.Tick += OnTimerTick;
+        }
+
+        public void Start()
+        {
+            RefreshDesktopFolders();
+            _timer.Start();
+        }
+
+        public void RefreshDesktopFolders()
+        {
+            try
+            {
+                _desktopFastFolders = DesktopHelper.GetFastFoldersOnDesktop();
+            }
+            catch (Exception ex)
+            {
+                _library.Log($"[HoverManager] Ошибка сканирования рабочего стола: {ex.Message}");
+            }
+        }
+
+        private void OnTimerTick(object? sender, EventArgs e)
+        {
+            if (!GetCursorPos(out POINT pt)) return;
+
+            // Auto-refresh coordinates every 2.5 seconds (60 ticks * 40ms) when panel is not open
+            _ticksSinceRefresh++;
+            if (_ticksSinceRefresh >= 60 && !_isPanelShown)
+            {
+                _ticksSinceRefresh = 0;
+                RefreshDesktopFolders();
+            }
+
+            if (_isPanelShown)
+            {
+                // Check if cursor has left the union area of the icon and the panel
+                if (!_panel.IsCursorInsideUnion(pt.x, pt.y))
+                {
+                    _panel.Hide();
+                    _isPanelShown = false;
+                    _hoveredItem = null;
+                    _hoverStartTime = DateTime.MinValue;
+                }
+                return;
+            }
+
+            // Check if cursor is over any FastFolder
+            DesktopItemInfo? matched = null;
+            for (int i = 0; i < _desktopFastFolders.Count; i++)
+            {
+                var folder = _desktopFastFolders[i];
+                if (folder.Contains(pt.x, pt.y))
+                {
+                    matched = folder;
+                    break;
+                }
+            }
+
+            if (matched.HasValue)
+            {
+                if (_hoveredItem?.FullPath != matched.Value.FullPath)
+                {
+                    _hoveredItem = matched.Value;
+                    _hoverStartTime = DateTime.UtcNow;
+                }
+                else
+                {
+                    // Check if hovered for >= 300 ms
+                    if ((DateTime.UtcNow - _hoverStartTime).TotalMilliseconds >= 300)
+                    {
+                        ShowPanelForFolder(matched.Value);
+                    }
+                }
+            }
+            else
+            {
+                _hoveredItem = null;
+                _hoverStartTime = DateTime.MinValue;
+            }
+        }
+
+        private void ShowPanelForFolder(DesktopItemInfo iconInfo)
+        {
+            try
+            {
+                if (!File.Exists(iconInfo.FullPath)) return;
+
+                var desc = FolderDescriptor.EnsureInitialized(iconInfo.FullPath);
+                var folder = _library.Database.GetFolderById(desc.FolderId);
+                var style = folder?.Style ?? FolderStyle.Custom;
+                string folderName = folder?.DisplayName ?? Path.GetFileNameWithoutExtension(iconInfo.FullPath);
+
+                var dbItems = _library.Database.GetItemsByFolderId(desc.FolderId);
+                var viewModels = new List<FolderItemViewModel>();
+
+                foreach (var item in dbItems)
+                {
+                    string targetPath = _library.GetItemFullPath(item);
+                    viewModels.Add(new FolderItemViewModel
+                    {
+                        Id = item.Id,
+                        DisplayName = item.DisplayName,
+                        TargetPath = targetPath,
+                        Kind = item.Kind,
+                        IconSource = ExtractSystemIcon(targetPath)
+                    });
+                }
+
+                _panel.SetFolderData(desc.FolderId, folderName, style, viewModels);
+                _panel.PositionNear(iconInfo);
+                _panel.Show();
+
+                _isPanelShown = true;
+            }
+            catch (Exception ex)
+            {
+                _library.Log($"[HoverManager] Ошибка показа панели для '{iconInfo.FullPath}': {ex.Message}");
+            }
+        }
+
+        private static BitmapSource? ExtractSystemIcon(string path)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(path)) return null;
+
+                SHFILEINFO shfi = new SHFILEINFO();
+                IntPtr hIcon = SHGetFileInfo(
+                    path,
+                    0,
+                    ref shfi,
+                    (uint)Marshal.SizeOf(shfi),
+                    0x000000100 /* SHGFI_ICON */ | 0x000000000 /* SHGFI_LARGEICON */);
+
+                if (shfi.hIcon != IntPtr.Zero)
+                {
+                    var img = Imaging.CreateBitmapSourceFromHIcon(
+                        shfi.hIcon,
+                        Int32Rect.Empty,
+                        BitmapSizeOptions.FromEmptyOptions());
+                    DestroyIcon(shfi.hIcon);
+                    img.Freeze();
+                    return img;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        public void Dispose()
+        {
+            _timer.Stop();
+            _panel.Close();
+        }
+    }
+}

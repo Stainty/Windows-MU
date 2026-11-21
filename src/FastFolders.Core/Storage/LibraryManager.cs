@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using FastFolders.Core.Database;
+using FastFolders.Core.Models;
 
 namespace FastFolders.Core.Storage
 {
@@ -75,6 +76,19 @@ namespace FastFolders.Core.Storage
             Database.InitializeSchema();
 
             Log("Библиотека FastFolders успешно инициализирована.");
+        }
+
+        public string GetItemFullPath(ItemModel item)
+        {
+            if (item.Kind == ItemKind.Shortcut && !string.IsNullOrEmpty(item.ShortcutRelativePath))
+            {
+                return Path.Combine(RootPath, item.ShortcutRelativePath);
+            }
+            if (!string.IsNullOrEmpty(item.RelativeStoragePath))
+            {
+                return Path.Combine(RootPath, item.RelativeStoragePath);
+            }
+            return "";
         }
 
         public void Log(string message)

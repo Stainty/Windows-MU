@@ -133,11 +133,11 @@ namespace FastFolders.App.Icons
             return rtb;
         }
 
-        public static void UpdateContainerIcon(FolderStyle style, string outIcoPath)
+        public static void UpdateContainerIcon(FolderStyle style, string outIcoPath, IList<string>? filePaths = null)
         {
             try
             {
-                var bmp = CreateFourThumbnailsIcon(style, null, 256);
+                var bmp = CreateFourThumbnailsIcon(style, filePaths, 256);
                 SaveMultiResolutionIco(bmp, outIcoPath);
 
                 // Notify shell of association and icon update

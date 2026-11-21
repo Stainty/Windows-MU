@@ -21,6 +21,7 @@ namespace FastFolders.App
         private LibraryManager? _library;
         private DesktopWatcher? _desktopWatcher;
         private IpcServer? _ipcServer;
+        private FastFolders.App.Hover.HoverManager? _hoverManager;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -122,14 +123,21 @@ namespace FastFolders.App
 
             // 5. Start Desktop Watcher
             _desktopWatcher = new DesktopWatcher(_library);
+            _desktopWatcher.FolderCreatedOrInitialized += (id, p) => _hoverManager?.RefreshDesktopFolders();
+            _desktopWatcher.FolderRenamed += (id, n) => _hoverManager?.RefreshDesktopFolders();
+            _desktopWatcher.FolderDeleted += (id) => _hoverManager?.RefreshDesktopFolders();
             _desktopWatcher.Start();
 
-            // 6. Start IPC Server for Shell Context Menu actions
+            // 6. Start Hover Manager for Desktop Panels
+            _hoverManager = new FastFolders.App.Hover.HoverManager(_library, _desktopWatcher);
+            _hoverManager.Start();
+
+            // 7. Start IPC Server for Shell Context Menu actions
             _ipcServer = new IpcServer();
             _ipcServer.MessageReceived += OnIpcMessageReceived;
             _ipcServer.Start();
 
-            // 7. Initialize Tray Icon
+            // 8. Initialize Tray Icon
             _trayManager = new TrayIconManager();
             _trayManager.ExitRequested += OnExitRequested;
 
@@ -138,7 +146,7 @@ namespace FastFolders.App
                 "Контекстное меню и рабочий стол активны. Нажмите по значку в трее для настроек.",
                 System.Windows.Forms.ToolTipIcon.Info);
 
-            // 8. If started with arguments on first instance, handle them
+            // 9. If started with arguments on first instance, handle them
             if (e.Args.Length > 0)
             {
                 string command = e.Args[0].TrimStart('-').ToUpperInvariant();
@@ -211,7 +219,9 @@ namespace FastFolders.App
             string icoPath = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "FastFolders", "Cache", "Icons", "test_preview.ico");
-            FastFolders.App.Icons.IconComposer.UpdateContainerIcon(newStyle, icoPath);
+            var dbItems = _library.Database.GetItemsByFolderId(desc.FolderId);
+            var itemPaths = dbItems?.Select(i => _library.GetItemFullPath(i)).Where(p => !string.IsNullOrEmpty(p)).Take(4).ToList();
+            FastFolders.App.Icons.IconComposer.UpdateContainerIcon(newStyle, icoPath, itemPaths);
 
             _trayManager?.ShowNotification(
                 $"Стиль изменен: {name}",
@@ -234,6 +244,9 @@ namespace FastFolders.App
 
         private void Cleanup()
         {
+            _hoverManager?.Dispose();
+            _hoverManager = null;
+
             _desktopWatcher?.Dispose();
             _desktopWatcher = null;
 
