@@ -78,6 +78,12 @@ namespace FastFolders.Core.Desktop
         static extern bool IsWindow(IntPtr hWnd);
 
         [DllImport("user32.dll")]
+        static extern IntPtr GetParent(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        static extern bool IsChild(IntPtr hWndParent, IntPtr hWnd);
+
+        [DllImport("user32.dll")]
         public static extern bool InvalidateRect(IntPtr hWnd, IntPtr lpRect, bool bErase);
 
         [DllImport("user32.dll")]
@@ -224,6 +230,25 @@ namespace FastFolders.Core.Desktop
 
             _cachedDesktopHwnd = foundHwnd;
             return foundHwnd;
+        }
+
+        public static bool IsDesktopWindow(IntPtr hWnd)
+        {
+            if (hWnd == IntPtr.Zero) return false;
+
+            IntPtr listview = FindDesktopListView();
+            if (listview != IntPtr.Zero)
+            {
+                if (hWnd == listview || IsChild(listview, hWnd)) return true;
+
+                IntPtr defView = GetParent(listview);
+                if (defView != IntPtr.Zero && (hWnd == defView || IsChild(defView, hWnd))) return true;
+
+                IntPtr top = defView != IntPtr.Zero ? GetParent(defView) : IntPtr.Zero;
+                if (top != IntPtr.Zero && (hWnd == top || IsChild(top, hWnd))) return true;
+            }
+
+            return false;
         }
 
         public static List<DesktopItemInfo> GetFastFoldersOnDesktop()

@@ -20,6 +20,7 @@ namespace FastFolders.App.Hover
         private readonly LibraryManager _library;
         private readonly DesktopWatcher _desktopWatcher;
         private readonly HoverPanelWindow _panel;
+        private readonly IntPtr _panelHwnd;
         private readonly DispatcherTimer _timer;
 
         private List<DesktopItemInfo> _desktopFastFolders = new();
@@ -30,6 +31,24 @@ namespace FastFolders.App.Hover
 
         [DllImport("user32.dll")]
         static extern bool GetCursorPos(out POINT lpPoint);
+
+        [DllImport("user32.dll")]
+        static extern IntPtr WindowFromPoint(POINT Point);
+
+        [DllImport("user32.dll")]
+        static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+        [DllImport("user32.dll")]
+        static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
+
+        [DllImport("user32.dll")]
+        static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
+        [DllImport("user32.dll")]
+        static extern bool IsChild(IntPtr hWndParent, IntPtr hWnd);
 
         [DllImport("shell32.dll", CharSet = CharSet.Auto)]
         static extern IntPtr SHGetFileInfo(string pszPath, uint dwFileAttributes, ref SHFILEINFO psfi, uint cbFileInfo, uint uFlags);
@@ -42,6 +61,24 @@ namespace FastFolders.App.Hover
         {
             public int x;
             public int y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct RECT
+        {
+            public int left;
+            public int top;
+            public int right;
+            public int bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct MONITORINFO
+        {
+            public int cbSize;
+            public RECT rcMonitor;
+            public RECT rcWork;
+            public uint dwFlags;
         }
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
@@ -61,6 +98,7 @@ namespace FastFolders.App.Hover
             _library = library;
             _desktopWatcher = desktopWatcher;
             _panel = new HoverPanelWindow(_library);
+            _panelHwnd = new WindowInteropHelper(_panel).EnsureHandle();
             _panel.FolderContentsChanged += OnPanelFolderContentsChanged;
 
             _timer = new DispatcherTimer(DispatcherPriority.Render)
@@ -121,6 +159,61 @@ namespace FastFolders.App.Hover
             }
         }
 
+        private bool IsForegroundFullscreenOnCursorMonitor(POINT pt)
+        {
+            IntPtr fg = GetForegroundWindow();
+            if (fg == IntPtr.Zero) return false;
+
+            // If the foreground window is the desktop or our own panel, it's not a covering fullscreen app
+            if (DesktopHelper.IsDesktopWindow(fg)) return false;
+            if (_panelHwnd != IntPtr.Zero && (fg == _panelHwnd || IsChild(_panelHwnd, fg))) return false;
+
+            IntPtr hMonitor = MonitorFromPoint(pt, 2 /* MONITOR_DEFAULTTONEAREST */);
+            if (hMonitor == IntPtr.Zero) return false;
+
+            MONITORINFO mi = new MONITORINFO { cbSize = Marshal.SizeOf(typeof(MONITORINFO)) };
+            if (!GetMonitorInfo(hMonitor, ref mi)) return false;
+
+            if (GetWindowRect(fg, out RECT fgRect))
+            {
+                if (fgRect.left <= mi.rcMonitor.left &&
+                    fgRect.top <= mi.rcMonitor.top &&
+                    fgRect.right >= mi.rcMonitor.right &&
+                    fgRect.bottom >= mi.rcMonitor.bottom)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsCursorDirectlyOverDesktop(POINT pt)
+        {
+            if (IsForegroundFullscreenOnCursorMonitor(pt))
+            {
+                return false;
+            }
+
+            IntPtr hwndUnderCursor = WindowFromPoint(pt);
+            if (hwndUnderCursor == IntPtr.Zero) return false;
+
+            return DesktopHelper.IsDesktopWindow(hwndUnderCursor);
+        }
+
+        private bool IsCursorOverPanelOrDesktop(POINT pt)
+        {
+            IntPtr hwndUnderCursor = WindowFromPoint(pt);
+            if (hwndUnderCursor == IntPtr.Zero) return false;
+
+            if (_panelHwnd != IntPtr.Zero && (hwndUnderCursor == _panelHwnd || IsChild(_panelHwnd, hwndUnderCursor)))
+            {
+                return true;
+            }
+
+            return DesktopHelper.IsDesktopWindow(hwndUnderCursor);
+        }
+
         private void OnTimerTick(object? sender, EventArgs e)
         {
             if (!GetCursorPos(out POINT pt)) return;
@@ -138,15 +231,25 @@ namespace FastFolders.App.Hover
                 // Do not close panel while user interacts with context menu or modal dialog
                 if (_panel.IsInteracting) return;
 
-                // Check if cursor has left the union area of the icon and the panel
-                if (!_panel.IsCursorInsideUnion(pt.x, pt.y))
+                // Check if cursor has left the union area of the icon and the panel,
+                // OR if another window is covering the cursor (e.g. user Alt-Tabbed or moved to another app)
+                if (!_panel.IsCursorInsideUnion(pt.x, pt.y) || !IsCursorOverPanelOrDesktop(pt))
                 {
                     _panel.Hide();
                     _isPanelShown = false;
                     _hoveredItem = null;
                     _hoverStartTime = DateTime.MinValue;
-                    _library.Log("[HoverManager] Закрытие hover-панели (курсор покинул область)");
+                    _library.Log("[HoverManager] Закрытие hover-панели (курсор покинул область или перекрыт)");
                 }
+                return;
+            }
+
+            // If another window (Explorer, Game, Browser, etc.) is covering the desktop at this point,
+            // or if a fullscreen app is active on this monitor, do not trigger hover!
+            if (!IsCursorDirectlyOverDesktop(pt))
+            {
+                _hoveredItem = null;
+                _hoverStartTime = DateTime.MinValue;
                 return;
             }
 
