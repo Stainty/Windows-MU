@@ -1,0 +1,3 @@
+@echo off
+echo Starting FastFolders App (Stage 1)...
+start "" "%~dp0src\FastFolders.App\bin\Release\net8.0-windows\FastFolders.App.exe"
