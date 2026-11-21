@@ -42,10 +42,12 @@ namespace FastFolders.App
             if (!createdNew)
             {
                 // Forward command line arguments to the running instance via IPC
-                if (e.Args.Length >= 2)
+                if (e.Args.Length > 0)
                 {
                     string command = e.Args[0].TrimStart('-').ToUpperInvariant();
-                    string path = e.Args[1];
+                    string path = e.Args.Length > 1
+                        ? string.Join(" ", e.Args.Skip(1)).Trim().Trim('"')
+                        : "";
 
                     bool sent = IpcClient.Send(new IpcMessage
                     {
@@ -53,11 +55,9 @@ namespace FastFolders.App
                         Payload = path
                     });
 
-                    if (sent)
-                    {
-                        Shutdown(0);
-                        return;
-                    }
+                    // For CLI arguments (context menu, etc.), NEVER show the informational message box!
+                    Shutdown(sent ? 0 : 1);
+                    return;
                 }
 
                 WpfMessageBox.Show(
@@ -139,10 +139,12 @@ namespace FastFolders.App
                 System.Windows.Forms.ToolTipIcon.Info);
 
             // 8. If started with arguments on first instance, handle them
-            if (e.Args.Length >= 2)
+            if (e.Args.Length > 0)
             {
                 string command = e.Args[0].TrimStart('-').ToUpperInvariant();
-                string path = e.Args[1];
+                string path = e.Args.Length > 1
+                    ? string.Join(" ", e.Args.Skip(1)).Trim().Trim('"')
+                    : "";
                 HandleCommand(command, path);
             }
         }
@@ -159,6 +161,8 @@ namespace FastFolders.App
         private void HandleCommand(string command, string path)
         {
             if (_library == null) return;
+            path = path.Trim().Trim('"');
+            _library.Log($"[Command] Обработка команды: {command}, путь: '{path}'");
 
             if (command == "MANAGE")
             {
@@ -172,7 +176,14 @@ namespace FastFolders.App
 
         private void OpenFolderManageWindow(string filePath)
         {
-            if (_library == null || !File.Exists(filePath)) return;
+            filePath = filePath.Trim().Trim('"');
+            if (_library == null) return;
+
+            if (!File.Exists(filePath))
+            {
+                _library.Log($"[FolderManageWindow] Файл не найден: '{filePath}'");
+                return;
+            }
 
             var window = new FolderManageWindow(filePath, _library);
             window.Show();
@@ -181,7 +192,14 @@ namespace FastFolders.App
 
         private void ToggleFolderStyle(string filePath)
         {
-            if (_library == null || !File.Exists(filePath)) return;
+            filePath = filePath.Trim().Trim('"');
+            if (_library == null) return;
+
+            if (!File.Exists(filePath))
+            {
+                _library.Log($"[ToggleFolderStyle] Файл не найден: '{filePath}'");
+                return;
+            }
 
             var desc = FolderDescriptor.EnsureInitialized(filePath);
             var newStyle = _library.Database.ToggleFolderStyle(desc.FolderId);

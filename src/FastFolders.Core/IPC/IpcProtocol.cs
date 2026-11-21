@@ -39,7 +39,7 @@ namespace FastFolders.Core.IPC
                 {
                     using var server = new NamedPipeServerStream(
                         IpcProtocol.PipeName,
-                        PipeDirection.InOut,
+                        PipeDirection.In,
                         NamedPipeServerStream.MaxAllowedServerInstances,
                         PipeTransmissionMode.Byte,
                         PipeOptions.Asynchronous);
@@ -47,16 +47,21 @@ namespace FastFolders.Core.IPC
                     await server.WaitForConnectionAsync(token);
 
                     using var reader = new StreamReader(server);
-                    using var writer = new StreamWriter(server) { AutoFlush = true };
-
                     string? line = await reader.ReadLineAsync(token);
+
                     if (!string.IsNullOrEmpty(line))
                     {
                         var msg = JsonSerializer.Deserialize<IpcMessage>(line);
                         if (msg != null)
                         {
-                            MessageReceived?.Invoke(msg);
-                            await writer.WriteLineAsync("OK");
+                            _ = Task.Run(() =>
+                            {
+                                try
+                                {
+                                    MessageReceived?.Invoke(msg);
+                                }
+                                catch { }
+                            });
                         }
                     }
                 }
@@ -67,7 +72,7 @@ namespace FastFolders.Core.IPC
                 catch
                 {
                     if (token.IsCancellationRequested) break;
-                    await Task.Delay(200, token);
+                    await Task.Delay(50, token);
                 }
             }
         }
@@ -81,21 +86,18 @@ namespace FastFolders.Core.IPC
 
     public static class IpcClient
     {
-        public static bool Send(IpcMessage message, int timeoutMs = 2000)
+        public static bool Send(IpcMessage message, int timeoutMs = 4000)
         {
             try
             {
-                using var client = new NamedPipeClientStream(".", IpcProtocol.PipeName, PipeDirection.InOut);
+                using var client = new NamedPipeClientStream(".", IpcProtocol.PipeName, PipeDirection.Out);
                 client.Connect(timeoutMs);
 
                 using var writer = new StreamWriter(client) { AutoFlush = true };
-                using var reader = new StreamReader(client);
-
                 string json = JsonSerializer.Serialize(message);
                 writer.WriteLine(json);
-
-                string? response = reader.ReadLine();
-                return response == "OK";
+                client.WaitForPipeDrain();
+                return true;
             }
             catch
             {

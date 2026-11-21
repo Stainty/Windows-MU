@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using FastFolders.App.Icons;
 using Microsoft.Win32;
 
 namespace FastFolders.App.Registration
@@ -17,6 +18,24 @@ namespace FastFolders.App.Registration
                 string exePath = Environment.ProcessPath ?? "";
                 if (string.IsNullOrEmpty(exePath)) return;
 
+                // 0. Ensure multi-resolution default icon exists
+                string cacheDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "FastFolders", "Cache", "Icons");
+                Directory.CreateDirectory(cacheDir);
+                string icoPath = Path.Combine(cacheDir, "test_preview.ico");
+
+                // Generate fresh multi-resolution icon if missing
+                if (!File.Exists(icoPath))
+                {
+                    try
+                    {
+                        var bmp = IconComposer.CreateFourThumbnailsIcon(null, 256);
+                        IconComposer.SaveMultiResolutionIco(bmp, icoPath);
+                    }
+                    catch { }
+                }
+
                 using var classesKey = Registry.CurrentUser.OpenSubKey(@"Software\Classes", true);
                 if (classesKey == null) return;
 
@@ -27,6 +46,13 @@ namespace FastFolders.App.Registration
                     using var shellNewKey = extKey.CreateSubKey("ShellNew");
                     shellNewKey.SetValue("NullFile", "");
                     shellNewKey.SetValue("ItemName", "FastFolder");
+
+                    // Set DefaultIcon directly under .ffolder as well
+                    if (File.Exists(icoPath))
+                    {
+                        using var extIconKey = extKey.CreateSubKey("DefaultIcon");
+                        extIconKey.SetValue("", $"\"{icoPath}\"");
+                    }
                 }
 
                 // 2. FastFolders.Container ProgID
@@ -36,16 +62,12 @@ namespace FastFolders.App.Registration
                     progIdKey.SetValue("FriendlyTypeName", "FastFolder");
                     progIdKey.SetValue("NeverShowExt", "");
 
-                    // DefaultIcon
-                    string icoPath = Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                        "FastFolders", "Cache", "Icons", "test_preview.ico");
-
+                    // DefaultIcon (quoted .ico path without trailing ,0)
                     using (var iconKey = progIdKey.CreateSubKey("DefaultIcon"))
                     {
                         if (File.Exists(icoPath))
                         {
-                            iconKey.SetValue("", $"{icoPath},0");
+                            iconKey.SetValue("", $"\"{icoPath}\"");
                         }
                         else
                         {
@@ -79,7 +101,23 @@ namespace FastFolders.App.Registration
                     }
                 }
 
-                // Reset Explorer ShellNew cache
+                // 3. Clean up FileExts\.ffolder so WordPad or other legacy OpenWith associations don't override the icon
+                try
+                {
+                    using var fileExtsKey = Registry.CurrentUser.OpenSubKey(
+                        @"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.ffolder", true);
+                    if (fileExtsKey != null)
+                    {
+                        try { fileExtsKey.DeleteSubKeyTree("OpenWithList", false); } catch { }
+                        try { fileExtsKey.DeleteSubKeyTree("UserChoice", false); } catch { }
+
+                        using var progidsKey = fileExtsKey.CreateSubKey("OpenWithProgids");
+                        progidsKey.SetValue("FastFolders.Container", new byte[0], RegistryValueKind.None);
+                    }
+                }
+                catch { }
+
+                // 4. Reset Explorer ShellNew cache
                 try
                 {
                     using var explorerCache = Registry.CurrentUser.OpenSubKey(
@@ -88,8 +126,8 @@ namespace FastFolders.App.Registration
                 }
                 catch { }
 
-                // Notify Explorer of association change
-                SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0, IntPtr.Zero, IntPtr.Zero);
+                // 5. Notify Explorer of association and icon changes
+                SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0x0000 /* SHCNF_IDLIST */, IntPtr.Zero, IntPtr.Zero);
             }
             catch { }
         }
