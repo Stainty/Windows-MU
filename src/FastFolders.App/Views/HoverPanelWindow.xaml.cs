@@ -113,9 +113,9 @@ namespace FastFolders.App.Views
             CurrentIconInfo = iconInfo;
 
             // Ensure dimensions measured
-            Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
-            double panelW = DesiredSize.Width > 0 ? DesiredSize.Width : 310;
-            double panelH = DesiredSize.Height > 0 ? DesiredSize.Height : 240;
+            Measure(new System.Windows.Size(310, double.PositiveInfinity));
+            double panelW = this.ActualWidth > 0 ? this.ActualWidth : (this.Width > 0 ? this.Width : 310);
+            double panelH = this.ActualHeight > 0 ? this.ActualHeight : (DesiredSize.Height > 0 ? DesiredSize.Height : 240);
 
             // Get monitor info
             POINT iconCenter = new POINT
@@ -162,8 +162,8 @@ namespace FastFolders.App.Views
 
         public bool IsCursorInsideUnion(int screenX, int screenY)
         {
-            // Bridge threshold between icon and panel (16px)
-            const int bridge = 16;
+            // Bridge threshold between icon and panel (20px)
+            const int bridge = 20;
 
             // 1. Icon rectangle with bridge
             if (screenX >= CurrentIconInfo.ScreenLeft - bridge && screenX <= CurrentIconInfo.ScreenRight + bridge &&
@@ -175,8 +175,10 @@ namespace FastFolders.App.Views
             // 2. Panel rectangle
             double pLeft = this.Left;
             double pTop = this.Top;
-            double pRight = pLeft + this.ActualWidth;
-            double pBottom = pTop + this.ActualHeight;
+            double pW = this.ActualWidth > 0 ? this.ActualWidth : (this.Width > 0 ? this.Width : 310);
+            double pH = this.ActualHeight > 0 ? this.ActualHeight : (this.DesiredSize.Height > 0 ? this.DesiredSize.Height : 240);
+            double pRight = pLeft + pW;
+            double pBottom = pTop + pH;
 
             if (screenX >= pLeft - bridge && screenX <= pRight + bridge &&
                 screenY >= pTop - bridge && screenY <= pBottom + bridge)
@@ -185,10 +187,10 @@ namespace FastFolders.App.Views
             }
 
             // 3. Convex bridge bounding box between icon and panel
-            double minX = Math.Min(CurrentIconInfo.ScreenLeft, pLeft);
-            double maxX = Math.Max(CurrentIconInfo.ScreenRight, pRight);
-            double minY = Math.Min(CurrentIconInfo.ScreenTop, pTop);
-            double maxY = Math.Max(CurrentIconInfo.ScreenBottom, pBottom);
+            double minX = Math.Min(CurrentIconInfo.ScreenLeft, pLeft) - bridge;
+            double maxX = Math.Max(CurrentIconInfo.ScreenRight, pRight) + bridge;
+            double minY = Math.Min(CurrentIconInfo.ScreenTop, pTop) - bridge;
+            double maxY = Math.Max(CurrentIconInfo.ScreenBottom, pBottom) + bridge;
 
             if (screenX >= minX && screenX <= maxX && screenY >= minY && screenY <= maxY)
             {

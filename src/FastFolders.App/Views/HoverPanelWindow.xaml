@@ -7,7 +7,8 @@
         Background="Transparent"
         Topmost="True"
         ShowInTaskbar="False"
-        SizeToContent="WidthAndHeight"
+        Width="310"
+        SizeToContent="Height"
         AllowDrop="True">
 
     <Border x:Name="PanelBorder"
@@ -16,7 +17,7 @@
             BorderThickness="1.5" 
             CornerRadius="16" 
             Padding="14" 
-            Width="310"
+            HorizontalAlignment="Stretch"
             MaxHeight="420">
         <Border.Effect>
             <DropShadowEffect BlurRadius="30" ShadowDepth="8" Direction="270" Opacity="0.55" Color="Black"/>

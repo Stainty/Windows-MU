@@ -74,6 +74,15 @@ namespace FastFolders.Core.Desktop
         [DllImport("user32.dll")]
         static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
 
+        [DllImport("user32.dll")]
+        static extern bool IsWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern bool InvalidateRect(IntPtr hWnd, IntPtr lpRect, bool bErase);
+
+        [DllImport("user32.dll")]
+        public static extern bool UpdateWindow(IntPtr hWnd);
+
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern IntPtr CreateThread(IntPtr lpThreadAttributes, uint dwStackSize, ThreadStartProc lpStartAddress, IntPtr lpParameter, uint dwCreationFlags, out uint lpThreadId);
         delegate uint ThreadStartProc(IntPtr lpParameter);
@@ -142,7 +151,7 @@ namespace FastFolders.Core.Desktop
 
         public static IntPtr FindDesktopListView()
         {
-            if (_cachedDesktopHwnd != IntPtr.Zero && SendMessage(_cachedDesktopHwnd, 0, IntPtr.Zero, IntPtr.Zero) != IntPtr.Zero)
+            if (_cachedDesktopHwnd != IntPtr.Zero && IsWindow(_cachedDesktopHwnd))
             {
                 return _cachedDesktopHwnd;
             }
@@ -274,7 +283,11 @@ namespace FastFolders.Core.Desktop
 
                         byte[] textBytes = new byte[textBufferSize];
                         ReadProcessMemory(hProcess, pTextBuf, textBytes, textBufferSize, out _);
-                        string itemName = Encoding.Unicode.GetString(textBytes).TrimEnd('\0');
+                        string rawText = Encoding.Unicode.GetString(textBytes);
+                        int nullIdx = rawText.IndexOf('\0');
+                        if (nullIdx >= 0) rawText = rawText.Substring(0, nullIdx);
+                        string itemName = rawText.Replace("\r", " ").Replace("\n", " ").Trim();
+                        while (itemName.Contains("  ")) itemName = itemName.Replace("  ", " ");
 
                         // 2. Filter only FastFolders: ends with .ffolder or matches desktop file name
                         string ffolderPath = Path.Combine(desktopDir, $"{itemName}.ffolder");
@@ -292,6 +305,25 @@ namespace FastFolders.Core.Desktop
                         {
                             isFastFolder = true;
                             matchedPath = ffolderDirectPath;
+                        }
+                        else
+                        {
+                            // Fallback: search desktop .ffolder files matching normalized basename
+                            try
+                            {
+                                var files = Directory.GetFiles(desktopDir, "*.ffolder");
+                                foreach (var file in files)
+                                {
+                                    string baseName = Path.GetFileNameWithoutExtension(file);
+                                    if (string.Equals(baseName, itemName, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        isFastFolder = true;
+                                        matchedPath = file;
+                                        break;
+                                    }
+                                }
+                            }
+                            catch { }
                         }
 
                         if (!isFastFolder)
@@ -371,6 +403,20 @@ namespace FastFolders.Core.Desktop
             {
                 Marshal.FreeHGlobal(ptr);
             }
+        }
+
+        public static void RedrawDesktop()
+        {
+            try
+            {
+                IntPtr hDesktop = FindDesktopListView();
+                if (hDesktop != IntPtr.Zero)
+                {
+                    InvalidateRect(hDesktop, IntPtr.Zero, true);
+                    UpdateWindow(hDesktop);
+                }
+            }
+            catch { }
         }
     }
 }

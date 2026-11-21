@@ -216,12 +216,15 @@ namespace FastFolders.App
             var newStyle = _library.Database.ToggleFolderStyle(desc.FolderId);
             string name = Path.GetFileNameWithoutExtension(filePath);
 
-            string icoPath = Path.Combine(
+            string cacheDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "FastFolders", "Cache", "Icons", "test_preview.ico");
+                "FastFolders", "Cache", "Icons");
+            Directory.CreateDirectory(cacheDir);
+            string icoPath = Path.Combine(cacheDir, $"container_{newStyle.ToString().ToLower()}.ico");
+
             var dbItems = _library.Database.GetItemsByFolderId(desc.FolderId);
             var itemPaths = dbItems?.Select(i => _library.GetItemFullPath(i)).Where(p => !string.IsNullOrEmpty(p)).Take(4).ToList();
-            FastFolders.App.Icons.IconComposer.UpdateContainerIcon(newStyle, icoPath, itemPaths);
+            FastFolders.App.Icons.IconComposer.UpdateContainerIcon(newStyle, icoPath, itemPaths, filePath);
 
             _trayManager?.ShowNotification(
                 $"Стиль изменен: {name}",

@@ -18,23 +18,36 @@ namespace FastFolders.App.Registration
                 string exePath = Environment.ProcessPath ?? "";
                 if (string.IsNullOrEmpty(exePath)) return;
 
-                // 0. Ensure multi-resolution default icon exists
+                // 0. Ensure multi-resolution default icons exist
                 string cacheDir = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "FastFolders", "Cache", "Icons");
                 Directory.CreateDirectory(cacheDir);
-                string icoPath = Path.Combine(cacheDir, "test_preview.ico");
 
-                // Generate fresh multi-resolution icon if missing
-                if (!File.Exists(icoPath))
+                string customIcoPath = Path.Combine(cacheDir, "container_custom.ico");
+                string windowsIcoPath = Path.Combine(cacheDir, "container_windows.ico");
+
+                if (!File.Exists(customIcoPath))
                 {
                     try
                     {
                         var bmp = IconComposer.CreateFourThumbnailsIcon(FastFolders.Core.Models.FolderStyle.Custom, null, 256);
-                        IconComposer.SaveMultiResolutionIco(bmp, icoPath);
+                        IconComposer.SaveMultiResolutionIco(bmp, customIcoPath);
                     }
                     catch { }
                 }
+
+                if (!File.Exists(windowsIcoPath))
+                {
+                    try
+                    {
+                        var bmp = IconComposer.CreateFourThumbnailsIcon(FastFolders.Core.Models.FolderStyle.Windows, null, 256);
+                        IconComposer.SaveMultiResolutionIco(bmp, windowsIcoPath);
+                    }
+                    catch { }
+                }
+
+                string icoPath = File.Exists(customIcoPath) ? customIcoPath : (File.Exists(windowsIcoPath) ? windowsIcoPath : Path.Combine(cacheDir, "test_preview.ico"));
 
                 using var classesKey = Registry.CurrentUser.OpenSubKey(@"Software\Classes", true);
                 if (classesKey == null) return;

@@ -80,6 +80,10 @@ namespace FastFolders.App.Hover
             try
             {
                 _desktopFastFolders = DesktopHelper.GetFastFoldersOnDesktop();
+                if (_desktopFastFolders.Count > 0)
+                {
+                    _library.Log($"[HoverManager] FastFolders на рабочем столе: {_desktopFastFolders.Count} (первый: '{_desktopFastFolders[0].Name}')");
+                }
             }
             catch (Exception ex)
             {
@@ -108,6 +112,7 @@ namespace FastFolders.App.Hover
                     _isPanelShown = false;
                     _hoveredItem = null;
                     _hoverStartTime = DateTime.MinValue;
+                    _library.Log("[HoverManager] Закрытие hover-панели (курсор покинул область)");
                 }
                 return;
             }
@@ -174,6 +179,7 @@ namespace FastFolders.App.Hover
                     });
                 }
 
+                _library.Log($"[HoverManager] Открытие hover-панели для '{folderName}' ({iconInfo.FullPath}), элементов: {viewModels.Count}");
                 _panel.SetFolderData(desc.FolderId, folderName, style, viewModels);
                 _panel.PositionNear(iconInfo);
                 _panel.Show();

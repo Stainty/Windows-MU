@@ -22,8 +22,8 @@ namespace FastFolders.App.Icons
         [DllImport("shell32.dll", CharSet = CharSet.Auto)]
         static extern IntPtr SHGetFileInfo(string pszPath, uint dwFileAttributes, ref SHFILEINFO psfi, uint cbFileInfo, uint uFlags);
 
-        [DllImport("shell32.dll")]
-        static extern void SHChangeNotify(int wEventId, int uFlags, IntPtr dwItem1, IntPtr dwItem2);
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        static extern void SHChangeNotify(int wEventId, uint uFlags, string? dwItem1, string? dwItem2);
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
         struct SHFILEINFO
@@ -133,15 +133,36 @@ namespace FastFolders.App.Icons
             return rtb;
         }
 
-        public static void UpdateContainerIcon(FolderStyle style, string outIcoPath, IList<string>? filePaths = null)
+        public static void UpdateContainerIcon(FolderStyle style, string outIcoPath, IList<string>? filePaths = null, string? containerFilePath = null)
         {
             try
             {
                 var bmp = CreateFourThumbnailsIcon(style, filePaths, 256);
                 SaveMultiResolutionIco(bmp, outIcoPath);
 
-                // Notify shell of association and icon update
-                SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0x0000, IntPtr.Zero, IntPtr.Zero);
+                // Update registry DefaultIcon so Explorer recognizes the active style immediately
+                try
+                {
+                    using var classesKey = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes", true);
+                    if (classesKey != null)
+                    {
+                        using var extKey = classesKey.CreateSubKey(@".ffolder\DefaultIcon");
+                        extKey?.SetValue("", $"\"{outIcoPath}\"");
+                        using var progIdKey = classesKey.CreateSubKey(@"FastFolders.Container\DefaultIcon");
+                        progIdKey?.SetValue("", $"\"{outIcoPath}\"");
+                    }
+                }
+                catch { }
+
+                // Notify shell of container update and association refresh
+                if (!string.IsNullOrEmpty(containerFilePath))
+                {
+                    SHChangeNotify(0x00002000 /* SHCNE_UPDATEITEM */, 0x0005 /* SHCNF_PATHW */, containerFilePath, null);
+                }
+                SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0x0000, null, null);
+
+                // Redraw desktop to invalidate stale icon cache in SysListView32
+                FastFolders.Core.Desktop.DesktopHelper.RedrawDesktop();
 
                 // Run ie4uinit to refresh desktop icon cache
                 try
