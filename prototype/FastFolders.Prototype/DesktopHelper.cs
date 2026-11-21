@@ -14,8 +14,8 @@ namespace FastFolders.Prototype
         public int ScreenRight;
         public int ScreenBottom;
 
-        public int Width => ScreenRight - ScreenLeft;
-        public int Height => ScreenBottom - ScreenTop;
+        public int Width { get => ScreenRight - ScreenLeft; set { } }
+        public int Height { get => ScreenBottom - ScreenTop; set { } }
 
         public bool Contains(int screenX, int screenY)
         {

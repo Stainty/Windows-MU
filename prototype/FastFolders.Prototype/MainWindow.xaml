@@ -33,7 +33,7 @@
                                 <StackPanel>
                                     <TextBlock Text="{Binding Name}" FontWeight="Bold" Foreground="#4EC9B0"/>
                                     <TextBlock Foreground="#CCCCCC" FontSize="11">
-                                        <Run Text="Координаты: ["/><Run Text="{Binding ScreenLeft}"/><Run Text=","/><Run Text="{Binding ScreenTop}"/><Run Text=" - "/><Run Text="{Binding ScreenRight}"/><Run Text=","/><Run Text="{Binding ScreenBottom}"/><Run Text="]"/><Run Text=" ("/><Run Text="{Binding Width}"/><Run Text="x"/><Run Text="{Binding Height}"/><Run Text=" px)"/>
+                                        <Run Text="Координаты: ["/><Run Text="{Binding ScreenLeft, Mode=OneWay}"/><Run Text=","/><Run Text="{Binding ScreenTop, Mode=OneWay}"/><Run Text=" - "/><Run Text="{Binding ScreenRight, Mode=OneWay}"/><Run Text=","/><Run Text="{Binding ScreenBottom, Mode=OneWay}"/><Run Text="]"/><Run Text=" ("/><Run Text="{Binding Width, Mode=OneWay}"/><Run Text="x"/><Run Text="{Binding Height, Mode=OneWay}"/><Run Text=" px)"/>
                                     </TextBlock>
                                 </StackPanel>
                             </Border>
