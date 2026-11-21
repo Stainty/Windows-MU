@@ -104,9 +104,6 @@
             Padding="10" 
             HorizontalAlignment="Stretch"
             MaxHeight="420">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="30" ShadowDepth="8" Direction="270" Opacity="0.55" Color="Black"/>
-        </Border.Effect>
 
         <!-- Pure minimalist grid of items -->
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
