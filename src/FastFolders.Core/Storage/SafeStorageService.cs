@@ -499,5 +499,44 @@ namespace FastFolders.Core.Storage
                 CopyDirectoryRecursive(subDir, destSubDir);
             }
         }
+
+        /// <summary>
+        /// Safely deletes an item from FastFolders by moving its original file/shortcut
+        /// to the Windows Recycle Bin, then removing the database record.
+        /// If the Recycle Bin operation fails, the file and database record remain untouched.
+        /// </summary>
+        public bool DeleteItemSafely(ItemModel item, out string? errorMessage)
+        {
+            errorMessage = null;
+            string targetPath = _library.GetItemFullPath(item);
+
+            if (File.Exists(targetPath) || Directory.Exists(targetPath))
+            {
+                bool recycled = RecycleBinHelper.SendToRecycleBin(targetPath, out errorMessage);
+                if (!recycled)
+                {
+                    _library.Log($"[Delete] Не удалось переместить '{targetPath}' в Корзину: {errorMessage}");
+                    return false;
+                }
+            }
+
+            // Clean up empty storage directory if applicable
+            try
+            {
+                string? parentDir = Path.GetDirectoryName(targetPath);
+                if (!string.IsNullOrEmpty(parentDir) && Directory.Exists(parentDir))
+                {
+                    if (Directory.GetFileSystemEntries(parentDir).Length == 0)
+                    {
+                        Directory.Delete(parentDir);
+                    }
+                }
+            }
+            catch { }
+
+            _library.Database.DeleteItem(item.Id);
+            _library.Log($"[Delete] Элемент '{item.DisplayName}' ({item.Id}) успешно перемещен в Корзину и удален из базы.");
+            return true;
+        }
     }
 }

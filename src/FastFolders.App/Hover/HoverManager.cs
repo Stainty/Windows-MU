@@ -135,6 +135,9 @@ namespace FastFolders.App.Hover
 
             if (_isPanelShown)
             {
+                // Do not close panel while user interacts with context menu or modal dialog
+                if (_panel.IsInteracting) return;
+
                 // Check if cursor has left the union area of the icon and the panel
                 if (!_panel.IsCursorInsideUnion(pt.x, pt.y))
                 {

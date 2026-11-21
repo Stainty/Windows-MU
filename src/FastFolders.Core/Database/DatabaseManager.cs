@@ -202,6 +202,38 @@ namespace FastFolders.Core.Database
             return list;
         }
 
+        public ItemModel? GetItemById(string itemId)
+        {
+            using var connection = new SqliteConnection(_connectionString);
+            connection.Open();
+
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = @"
+                SELECT Id, FolderId, DisplayName, Kind, RelativeStoragePath, ShortcutRelativePath, OrderIndex, CreatedAt, IsMissing
+                FROM Items
+                WHERE Id = $id
+            ";
+            cmd.Parameters.AddWithValue("$id", itemId);
+
+            using var reader = cmd.ExecuteReader();
+            if (reader.Read())
+            {
+                return new ItemModel
+                {
+                    Id = reader.GetString(0),
+                    FolderId = reader.IsDBNull(1) ? null : reader.GetString(1),
+                    DisplayName = reader.GetString(2),
+                    Kind = Enum.TryParse<ItemKind>(reader.GetString(3), out var k) ? k : ItemKind.StoredFile,
+                    RelativeStoragePath = reader.IsDBNull(4) ? null : reader.GetString(4),
+                    ShortcutRelativePath = reader.IsDBNull(5) ? null : reader.GetString(5),
+                    OrderIndex = reader.GetInt32(6),
+                    CreatedAt = DateTime.TryParse(reader.GetString(7), out var dt) ? dt : DateTime.UtcNow,
+                    IsMissing = reader.GetInt32(8) != 0
+                };
+            }
+            return null;
+        }
+
         public void DeleteFolder(string folderId)
         {
             using var connection = new SqliteConnection(_connectionString);

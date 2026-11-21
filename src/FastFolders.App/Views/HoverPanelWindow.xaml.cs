@@ -34,6 +34,7 @@ namespace FastFolders.App.Views
         public ObservableCollection<FolderItemViewModel> Items { get; } = new();
         public DesktopItemInfo CurrentIconInfo { get; private set; }
         public string CurrentFolderId { get; private set; } = "";
+        public bool IsInteracting { get; set; } = false;
 
         private WpfPoint _dragStartPoint;
         private bool _isDragging = false;
@@ -439,16 +440,169 @@ namespace FastFolders.App.Views
             }
         }
 
-        private void OpenItem(FolderItemViewModel item)
+        private void ItemContextMenu_Opened(object sender, RoutedEventArgs e)
+        {
+            IsInteracting = true;
+        }
+
+        private void ItemContextMenu_Closed(object sender, RoutedEventArgs e)
+        {
+            IsInteracting = false;
+        }
+
+        private void MenuItemOpen_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement fe && fe.DataContext is FolderItemViewModel item)
+            {
+                OpenItem(item);
+            }
+        }
+
+        private void MenuItemShowInStorage_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement fe && fe.DataContext is FolderItemViewModel item)
+            {
+                ShowInStorage(item);
+            }
+        }
+
+        private void MenuItemDelete_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement fe && fe.DataContext is FolderItemViewModel item)
+            {
+                DeleteItemWithConfirmation(item);
+            }
+        }
+
+        private void ShowInStorage(FolderItemViewModel item)
         {
             try
             {
                 if (!string.IsNullOrEmpty(item.TargetPath) && (File.Exists(item.TargetPath) || Directory.Exists(item.TargetPath)))
                 {
-                    Process.Start(new ProcessStartInfo(item.TargetPath) { UseShellExecute = true });
+                    Process.Start("explorer.exe", $"/select,\"{item.TargetPath}\"");
+                    _library?.Log($"[HoverPanel] Показ в Проводнике: '{item.TargetPath}'");
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                _library?.Log($"[HoverPanel] Ошибка показа в хранилище '{item.TargetPath}': {ex.Message}");
+            }
+        }
+
+        private void DeleteItemWithConfirmation(FolderItemViewModel item)
+        {
+            if (_library == null || item == null) return;
+
+            IsInteracting = true;
+            try
+            {
+                var res = System.Windows.MessageBox.Show(
+                    this,
+                    $"Вы уверены, что хотите удалить \"{item.DisplayName}\" из FastFolder?\n\n" +
+                    "Файл будет перемещен в Корзину Windows.",
+                    "Подтверждение удаления",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question);
+
+                if (res != MessageBoxResult.Yes) return;
+
+                var dbItem = _library.Database.GetItemById(item.Id);
+                if (dbItem == null)
+                {
+                    dbItem = new FastFolders.Core.Models.ItemModel
+                    {
+                        Id = item.Id,
+                        DisplayName = item.DisplayName,
+                        Kind = item.Kind
+                    };
+                }
+
+                bool success = _library.Storage.DeleteItemSafely(dbItem, out string? error);
+                if (!success)
+                {
+                    System.Windows.MessageBox.Show(
+                        this,
+                        $"Не удалось переместить файл в Корзину Windows:\n{error}",
+                        "Ошибка удаления",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Error);
+                    return;
+                }
+
+                Items.Remove(item);
+                TxtEmptyHint.Visibility = (Items.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
+                FolderContentsChanged?.Invoke(CurrentFolderId);
+            }
+            finally
+            {
+                IsInteracting = false;
+            }
+        }
+
+        private void OpenItem(FolderItemViewModel item)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(item.TargetPath)) return;
+
+                if (File.Exists(item.TargetPath) || Directory.Exists(item.TargetPath))
+                {
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = item.TargetPath,
+                        UseShellExecute = true
+                    };
+
+                    if (Directory.Exists(item.TargetPath))
+                    {
+                        psi.WorkingDirectory = item.TargetPath;
+                    }
+                    else
+                    {
+                        string? dir = Path.GetDirectoryName(item.TargetPath);
+                        if (!string.IsNullOrEmpty(dir)) psi.WorkingDirectory = dir;
+                    }
+
+                    Process.Start(psi);
+                    _library?.Log($"[HoverPanel] Запущен элемент '{item.DisplayName}' ({item.TargetPath})");
+                }
+                else
+                {
+                    IsInteracting = true;
+                    try
+                    {
+                        System.Windows.MessageBox.Show(
+                            this,
+                            $"Файл или каталог не найден:\n{item.TargetPath}",
+                            "Ошибка",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                    }
+                    finally
+                    {
+                        IsInteracting = false;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _library?.Log($"[HoverPanel] Ошибка запуска '{item.TargetPath}': {ex.Message}");
+                IsInteracting = true;
+                try
+                {
+                    System.Windows.MessageBox.Show(
+                        this,
+                        $"Не удалось открыть элемент:\n{ex.Message}",
+                        "Ошибка",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Error);
+                }
+                finally
+                {
+                    IsInteracting = false;
+                }
+            }
         }
     }
 }

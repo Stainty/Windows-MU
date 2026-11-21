@@ -76,6 +76,15 @@
                                             </Style.Triggers>
                                         </Style>
                                     </Border.Style>
+                                    <Border.ContextMenu>
+                                        <ContextMenu Background="#222733" BorderBrush="#4400A2FF" Foreground="#FFFFFF"
+                                                     Opened="ItemContextMenu_Opened" Closed="ItemContextMenu_Closed">
+                                            <MenuItem Header="Открыть" Click="MenuItemOpen_Click" FontWeight="SemiBold"/>
+                                            <MenuItem Header="Показать в хранилище" Click="MenuItemShowInStorage_Click"/>
+                                            <Separator Background="#33FFFFFF"/>
+                                            <MenuItem Header="Удалить" Click="MenuItemDelete_Click" Foreground="#FF6B6B"/>
+                                        </ContextMenu>
+                                    </Border.ContextMenu>
                                     <StackPanel HorizontalAlignment="Center">
                                         <Image Source="{Binding IconSource}" Width="36" Height="36" Margin="0,0,0,4"/>
                                         <TextBlock Text="{Binding DisplayName}" Foreground="#E0E0E0" FontSize="11" 

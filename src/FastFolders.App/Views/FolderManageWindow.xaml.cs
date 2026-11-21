@@ -242,18 +242,13 @@ namespace FastFolders.App.Views
 
             if (res == MessageBoxResult.Yes)
             {
-                string targetPath = _library.GetItemFullPath(selectedItem);
-                if (File.Exists(targetPath) || Directory.Exists(targetPath))
+                bool success = _library.Storage.DeleteItemSafely(selectedItem, out string? error);
+                if (!success)
                 {
-                    try
-                    {
-                        SendToRecycleBin(targetPath);
-                    }
-                    catch { }
+                    WpfMessageBox.Show($"Ошибка удаления:\n{error}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
                 }
 
-                _library.Database.DeleteItem(selectedItem.Id);
-                _library.Log($"[FolderManageWindow] Удален элемент '{selectedItem.DisplayName}' из '{_folder.DisplayName}'");
                 RefreshItemsList();
                 UpdateDynamicIcon();
             }
