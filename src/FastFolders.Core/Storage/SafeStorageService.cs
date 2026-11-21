@@ -406,7 +406,31 @@ namespace FastFolders.Core.Storage
 
             try
             {
-                CopyDirectoryRecursive(sourcePath, destFullPath);
+                string destParent = Path.GetDirectoryName(destFullPath)!;
+                if (!Directory.Exists(destParent)) Directory.CreateDirectory(destParent);
+
+                bool movedDirectly = false;
+                string sourceRoot = Path.GetPathRoot(sourcePath) ?? "";
+                string destRoot = Path.GetPathRoot(destFullPath) ?? "";
+
+                // If on the same volume, perform atomic directory move
+                if (string.Equals(sourceRoot, destRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        Directory.Move(sourcePath, destFullPath);
+                        movedDirectly = true;
+                    }
+                    catch (Exception exMove)
+                    {
+                        _library.Log($"[Import] Directory.Move не удался ({exMove.Message}), переключаемся на безопасное копирование");
+                    }
+                }
+
+                if (!movedDirectly)
+                {
+                    CopyDirectoryRecursive(sourcePath, destFullPath);
+                }
 
                 var item = new ItemModel
                 {
@@ -422,14 +446,14 @@ namespace FastFolders.Core.Storage
                 _library.Database.InsertItem(item);
                 _library.Database.UpdateOperationStatus(op.Id, OperationStatus.Completed);
 
-                // Safe move: delete original directory now that it is stored
-                try
+                // If copied, clean up source directory safely with retries
+                if (!movedDirectly && Directory.Exists(sourcePath))
                 {
-                    Directory.Delete(sourcePath, true);
-                }
-                catch (Exception ex)
-                {
-                    _library.Log($"[Import] Не удалось удалить исходную папку '{sourcePath}': {ex.Message}");
+                    bool deleted = SafeDeleteSourceDirectory(sourcePath);
+                    if (!deleted)
+                    {
+                        _library.Log($"[Import] Не удалось удалить исходную папку '{sourcePath}' после нескольких попыток");
+                    }
                 }
 
                 _library.Log($"[Import] Папка успешно импортирована: '{displayName}' -> {relPath}");
@@ -456,6 +480,34 @@ namespace FastFolders.Core.Storage
                     ErrorMessage = ex.Message
                 };
             }
+        }
+
+        private static bool SafeDeleteSourceDirectory(string path)
+        {
+            for (int i = 0; i < 5; i++)
+            {
+                try
+                {
+                    if (!Directory.Exists(path)) return true;
+                    Directory.Delete(path, true);
+                    return true;
+                }
+                catch
+                {
+                    System.Threading.Thread.Sleep(80 * (i + 1));
+                }
+            }
+
+            try
+            {
+                if (Directory.Exists(path))
+                {
+                    return RecycleBinHelper.SendToRecycleBin(path, out _);
+                }
+            }
+            catch { }
+
+            return !Directory.Exists(path);
         }
 
         private string GetUniqueDisplayName(string folderId, string baseName)

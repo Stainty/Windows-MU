@@ -14,6 +14,86 @@
         DragOver="Panel_DragOver"
         Drop="Panel_Drop">
 
+    <Window.Resources>
+        <!-- Dark ContextMenu Style (removes white gutter box) -->
+        <Style TargetType="ContextMenu">
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Grid.IsSharedSizeScope" Value="True"/>
+            <Setter Property="HasDropShadow" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border Background="#1E232F"
+                                BorderBrush="#3B475D"
+                                BorderThickness="1.5"
+                                CornerRadius="10"
+                                Padding="5">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.5" Color="Black"/>
+                            </Border.Effect>
+                            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Dark MenuItem Style -->
+        <Style TargetType="MenuItem">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Foreground" Value="#E2E8F0"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="10,6,14,6"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="ItemBorder"
+                                Background="Transparent"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="22"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <ContentPresenter Grid.Column="0" ContentSource="Icon"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                  Margin="0,0,6,0"/>
+                                <ContentPresenter Grid.Column="1" ContentSource="Header"
+                                                  RecognizesAccessKey="True"
+                                                  VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="#2B3648"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="#64748B"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Dark Separator Style -->
+        <Style TargetType="Separator">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Margin" Value="4,4,4,4"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Separator">
+                        <Border Height="1" Background="#334155"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
     <Border x:Name="PanelBorder"
             Background="#EE1A1E26" 
             BorderBrush="#4400A2FF" 
@@ -77,12 +157,23 @@
                                         </Style>
                                     </Border.Style>
                                     <Border.ContextMenu>
-                                        <ContextMenu Background="#222733" BorderBrush="#4400A2FF" Foreground="#FFFFFF"
-                                                     Opened="ItemContextMenu_Opened" Closed="ItemContextMenu_Closed">
-                                            <MenuItem Header="Открыть" Click="MenuItemOpen_Click" FontWeight="SemiBold"/>
-                                            <MenuItem Header="Показать в хранилище" Click="MenuItemShowInStorage_Click"/>
-                                            <Separator Background="#33FFFFFF"/>
-                                            <MenuItem Header="Удалить" Click="MenuItemDelete_Click" Foreground="#FF6B6B"/>
+                                        <ContextMenu Opened="ItemContextMenu_Opened" Closed="ItemContextMenu_Closed">
+                                            <MenuItem Header="Открыть" Click="MenuItemOpen_Click" FontWeight="SemiBold">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="▶" FontSize="10" Foreground="#00A2FF" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                                </MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Показать в хранилище" Click="MenuItemShowInStorage_Click">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="📁" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                                </MenuItem.Icon>
+                                            </MenuItem>
+                                            <Separator/>
+                                            <MenuItem Header="Удалить" Click="MenuItemDelete_Click" Foreground="#FF6B6B">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="✕" FontSize="11" FontWeight="Bold" Foreground="#FF6B6B" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                                </MenuItem.Icon>
+                                            </MenuItem>
                                         </ContextMenu>
                                     </Border.ContextMenu>
                                     <StackPanel HorizontalAlignment="Center">
