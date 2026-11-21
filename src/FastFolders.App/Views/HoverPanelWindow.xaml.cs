@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -20,13 +21,29 @@ using WpfDragDropEffects = System.Windows.DragDropEffects;
 
 namespace FastFolders.App.Views
 {
-    public class FolderItemViewModel
+    public class FolderItemViewModel : System.ComponentModel.INotifyPropertyChanged
     {
         public string Id { get; set; } = "";
         public string DisplayName { get; set; } = "";
         public string TargetPath { get; set; } = "";
         public ItemKind Kind { get; set; } = ItemKind.StoredFile;
         public ImageSource? IconSource { get; set; }
+
+        private bool _isSelected;
+        public bool IsSelected
+        {
+            get => _isSelected;
+            set
+            {
+                if (_isSelected != value)
+                {
+                    _isSelected = value;
+                    PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsSelected)));
+                }
+            }
+        }
+
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
     }
 
     public partial class HoverPanelWindow : Window
@@ -38,6 +55,7 @@ namespace FastFolders.App.Views
 
         private WpfPoint _dragStartPoint;
         private bool _isDragging = false;
+        private FolderItemViewModel? _lastAnchorItem;
 
         [DllImport("user32.dll")]
         static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
@@ -98,28 +116,79 @@ namespace FastFolders.App.Views
         public void SetFolderData(string folderId, string folderName, FolderStyle style, IList<FolderItemViewModel> items)
         {
             CurrentFolderId = folderId;
-            TxtTitle.Text = folderName;
 
             if (style == FolderStyle.Windows)
             {
-                TxtStyleTag.Text = "Windows Style";
-                TxtStyleTag.Foreground = new SolidColorBrush(WpfColor.FromRgb(255, 196, 37));
                 PanelBorder.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(160, 255, 196, 37));
             }
             else
             {
-                TxtStyleTag.Text = "Custom Style";
-                TxtStyleTag.Foreground = new SolidColorBrush(WpfColor.FromRgb(0, 162, 255));
                 PanelBorder.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(100, 0, 162, 255));
             }
 
             Items.Clear();
             foreach (var item in items)
             {
+                item.IsSelected = false;
                 Items.Add(item);
             }
+            _lastAnchorItem = null;
 
             TxtEmptyHint.Visibility = (Items.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void Panel_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (e.OriginalSource is DependencyObject dep)
+            {
+                var parent = dep as FrameworkElement;
+                bool isItem = false;
+                while (parent != null)
+                {
+                    if (parent.DataContext is FolderItemViewModel)
+                    {
+                        isItem = true;
+                        break;
+                    }
+                    parent = VisualTreeHelper.GetParent(parent) as FrameworkElement;
+                }
+
+                if (!isItem)
+                {
+                    foreach (var item in Items) item.IsSelected = false;
+                    _lastAnchorItem = null;
+                }
+            }
+        }
+
+        private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key == Key.A && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+            {
+                foreach (var it in Items) it.IsSelected = true;
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
+            {
+                foreach (var it in Items) it.IsSelected = false;
+                _lastAnchorItem = null;
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Enter)
+            {
+                var selected = Items.Where(i => i.IsSelected).ToList();
+                foreach (var it in selected) OpenItem(it);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Delete)
+            {
+                var selected = Items.Where(i => i.IsSelected).ToList();
+                if (selected.Count > 0)
+                {
+                    DeleteItemsWithConfirmation(selected);
+                    e.Handled = true;
+                }
+            }
         }
 
         public void PositionNear(DesktopItemInfo iconInfo)
@@ -396,6 +465,41 @@ namespace FastFolders.App.Views
         {
             _dragStartPoint = e.GetPosition(null);
             _isDragging = false;
+
+            if (sender is FrameworkElement element && element.DataContext is FolderItemViewModel item)
+            {
+                bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
+                bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
+
+                if (ctrl)
+                {
+                    item.IsSelected = !item.IsSelected;
+                    _lastAnchorItem = item;
+                }
+                else if (shift && _lastAnchorItem != null && Items.Contains(_lastAnchorItem))
+                {
+                    int start = Items.IndexOf(_lastAnchorItem);
+                    int end = Items.IndexOf(item);
+                    int min = Math.Min(start, end);
+                    int max = Math.Max(start, end);
+                    for (int i = 0; i < Items.Count; i++)
+                    {
+                        Items[i].IsSelected = (i >= min && i <= max);
+                    }
+                }
+                else
+                {
+                    if (!item.IsSelected)
+                    {
+                        foreach (var it in Items)
+                        {
+                            if (it != item) it.IsSelected = false;
+                        }
+                        item.IsSelected = true;
+                        _lastAnchorItem = item;
+                    }
+                }
+            }
         }
 
         private void Item_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
@@ -408,21 +512,48 @@ namespace FastFolders.App.Views
                 if (Math.Abs(diff.X) > SystemParameters.MinimumHorizontalDragDistance ||
                     Math.Abs(diff.Y) > SystemParameters.MinimumVerticalDragDistance)
                 {
-                    if (sender is FrameworkElement element && element.DataContext is FolderItemViewModel item)
+                    if (sender is FrameworkElement element && element.DataContext is FolderItemViewModel clickedItem)
                     {
-                        if (File.Exists(item.TargetPath) || Directory.Exists(item.TargetPath))
+                        var selectedItems = Items.Where(i => i.IsSelected).ToList();
+                        if (!selectedItems.Contains(clickedItem))
+                        {
+                            foreach (var it in Items) it.IsSelected = false;
+                            clickedItem.IsSelected = true;
+                            selectedItems = new List<FolderItemViewModel> { clickedItem };
+                        }
+
+                        var validPaths = selectedItems
+                            .Select(i => i.TargetPath)
+                            .Where(p => File.Exists(p) || Directory.Exists(p))
+                            .ToArray();
+
+                        if (validPaths.Length > 0)
                         {
                             _isDragging = true;
-                            var data = new System.Windows.DataObject(System.Windows.DataFormats.FileDrop, new string[] { item.TargetPath });
-                            data.SetData("FastFolders.Item", item.Id);
+                            var data = new System.Windows.DataObject(System.Windows.DataFormats.FileDrop, validPaths);
+                            data.SetData("FastFolders.Items", selectedItems.Select(i => i.Id).ToArray());
+                            if (selectedItems.Count == 1)
+                            {
+                                data.SetData("FastFolders.Item", selectedItems[0].Id);
+                            }
+
                             var effect = System.Windows.DragDrop.DoDragDrop(element, data, System.Windows.DragDropEffects.Copy | System.Windows.DragDropEffects.Move);
                             _isDragging = false;
 
-                            // If moved out or the physical file no longer exists at target path, remove from DB and panel
-                            if (effect == System.Windows.DragDropEffects.Move || (!File.Exists(item.TargetPath) && !Directory.Exists(item.TargetPath)))
+                            // If moved out or physical path no longer exists, prune from DB and panel
+                            bool anyRemoved = false;
+                            foreach (var it in selectedItems)
                             {
-                                _library?.Database.DeleteItem(item.Id);
-                                Items.Remove(item);
+                                if (effect == System.Windows.DragDropEffects.Move || (!File.Exists(it.TargetPath) && !Directory.Exists(it.TargetPath)))
+                                {
+                                    _library?.Database.DeleteItem(it.Id);
+                                    Items.Remove(it);
+                                    anyRemoved = true;
+                                }
+                            }
+
+                            if (anyRemoved)
+                            {
                                 TxtEmptyHint.Visibility = (Items.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
                                 FolderContentsChanged?.Invoke(CurrentFolderId);
                             }
@@ -436,13 +567,41 @@ namespace FastFolders.App.Views
         {
             if (!_isDragging && sender is FrameworkElement element && element.DataContext is FolderItemViewModel item)
             {
-                OpenItem(item);
+                bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
+                bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
+
+                if (!ctrl && !shift)
+                {
+                    int selectedCount = Items.Count(i => i.IsSelected);
+                    if (selectedCount > 1)
+                    {
+                        foreach (var it in Items)
+                        {
+                            if (it != item) it.IsSelected = false;
+                        }
+                        item.IsSelected = true;
+                        _lastAnchorItem = item;
+                    }
+                    else
+                    {
+                        OpenItem(item);
+                    }
+                }
             }
         }
 
         private void ItemContextMenu_Opened(object sender, RoutedEventArgs e)
         {
             IsInteracting = true;
+            if (sender is ContextMenu menu && menu.PlacementTarget is FrameworkElement el && el.DataContext is FolderItemViewModel item)
+            {
+                if (!item.IsSelected)
+                {
+                    foreach (var it in Items) it.IsSelected = false;
+                    item.IsSelected = true;
+                    _lastAnchorItem = item;
+                }
+            }
         }
 
         private void ItemContextMenu_Closed(object sender, RoutedEventArgs e)
@@ -452,25 +611,34 @@ namespace FastFolders.App.Views
 
         private void MenuItemOpen_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is FrameworkElement fe && fe.DataContext is FolderItemViewModel item)
+            var selected = Items.Where(i => i.IsSelected).ToList();
+            if (selected.Count == 0 && sender is FrameworkElement fe && fe.DataContext is FolderItemViewModel single)
             {
-                OpenItem(item);
+                selected.Add(single);
             }
+            foreach (var it in selected) OpenItem(it);
         }
 
         private void MenuItemShowInStorage_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is FrameworkElement fe && fe.DataContext is FolderItemViewModel item)
+            var selected = Items.Where(i => i.IsSelected).ToList();
+            if (selected.Count == 0 && sender is FrameworkElement fe && fe.DataContext is FolderItemViewModel single)
             {
-                ShowInStorage(item);
+                selected.Add(single);
             }
+            foreach (var it in selected) ShowInStorage(it);
         }
 
         private void MenuItemDelete_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is FrameworkElement fe && fe.DataContext is FolderItemViewModel item)
+            var selected = Items.Where(i => i.IsSelected).ToList();
+            if (selected.Count == 0 && sender is FrameworkElement fe && fe.DataContext is FolderItemViewModel single)
             {
-                DeleteItemWithConfirmation(item);
+                selected.Add(single);
+            }
+            if (selected.Count > 0)
+            {
+                DeleteItemsWithConfirmation(selected);
             }
         }
 
@@ -492,47 +660,65 @@ namespace FastFolders.App.Views
 
         private void DeleteItemWithConfirmation(FolderItemViewModel item)
         {
-            if (_library == null || item == null) return;
+            DeleteItemsWithConfirmation(new List<FolderItemViewModel> { item });
+        }
+
+        private void DeleteItemsWithConfirmation(List<FolderItemViewModel> items)
+        {
+            if (_library == null || items == null || items.Count == 0) return;
 
             IsInteracting = true;
             try
             {
+                string prompt = items.Count == 1
+                    ? $"Вы уверены, что хотите удалить \"{items[0].DisplayName}\" из FastFolder?\n\nФайл будет перемещен в Корзину Windows."
+                    : $"Вы уверены, что хотите удалить {items.Count} выбранных элементов из FastFolder?\n\nФайлы будут перемещены в Корзину Windows.";
+
                 var res = System.Windows.MessageBox.Show(
                     this,
-                    $"Вы уверены, что хотите удалить \"{item.DisplayName}\" из FastFolder?\n\n" +
-                    "Файл будет перемещен в Корзину Windows.",
+                    prompt,
                     "Подтверждение удаления",
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Question);
 
                 if (res != MessageBoxResult.Yes) return;
 
-                var dbItem = _library.Database.GetItemById(item.Id);
-                if (dbItem == null)
+                bool anyRemoved = false;
+                foreach (var item in items)
                 {
-                    dbItem = new FastFolders.Core.Models.ItemModel
+                    var dbItem = _library.Database.GetItemById(item.Id);
+                    if (dbItem == null)
                     {
-                        Id = item.Id,
-                        DisplayName = item.DisplayName,
-                        Kind = item.Kind
-                    };
+                        dbItem = new FastFolders.Core.Models.ItemModel
+                        {
+                            Id = item.Id,
+                            DisplayName = item.DisplayName,
+                            Kind = item.Kind
+                        };
+                    }
+
+                    bool success = _library.Storage.DeleteItemSafely(dbItem, out string? error);
+                    if (success)
+                    {
+                        Items.Remove(item);
+                        anyRemoved = true;
+                    }
+                    else
+                    {
+                        System.Windows.MessageBox.Show(
+                            this,
+                            $"Не удалось переместить \"{item.DisplayName}\" в Корзину Windows:\n{error}",
+                            "Ошибка удаления",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Error);
+                    }
                 }
 
-                bool success = _library.Storage.DeleteItemSafely(dbItem, out string? error);
-                if (!success)
+                if (anyRemoved)
                 {
-                    System.Windows.MessageBox.Show(
-                        this,
-                        $"Не удалось переместить файл в Корзину Windows:\n{error}",
-                        "Ошибка удаления",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Error);
-                    return;
+                    TxtEmptyHint.Visibility = (Items.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
+                    FolderContentsChanged?.Invoke(CurrentFolderId);
                 }
-
-                Items.Remove(item);
-                TxtEmptyHint.Visibility = (Items.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
-                FolderContentsChanged?.Invoke(CurrentFolderId);
             }
             finally
             {

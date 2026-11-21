@@ -7,7 +7,7 @@ namespace FastFolders.ShellExt
 {
     [ComVisible(true)]
     [Guid("4F52B20A-685A-4FE4-BA05-4B4DB001FF01")]
-    public class FastFolderShellExt : IPersistFile, IExtractIconW, IDropTarget
+    public class FastFolderShellExt : IInitializeWithFile, IInitializeWithItem, IPersistFile, IExtractIconW, IDropTarget
     {
         private string? _filePath;
         private static readonly string LogPath = Path.Combine(
@@ -29,6 +29,39 @@ namespace FastFolders.ShellExt
         {
             Log("Constructor called");
         }
+
+        #region IInitializeWithFile
+        public void Initialize([MarshalAs(UnmanagedType.LPWStr)] string pszFilePath, uint grfMode)
+        {
+            _filePath = pszFilePath;
+            Log($"IInitializeWithFile.Initialize: '{pszFilePath}', mode: 0x{grfMode:X}");
+        }
+        #endregion
+
+        #region IInitializeWithItem
+        public void Initialize(IShellItem psi, uint grfMode)
+        {
+            try
+            {
+                if (psi != null)
+                {
+                    const uint SIGDN_FILESYSPATH = 0x80058000;
+                    int hr = psi.GetDisplayName(SIGDN_FILESYSPATH, out string path);
+                    if (hr == 0 && !string.IsNullOrEmpty(path))
+                    {
+                        _filePath = path;
+                        Log($"IInitializeWithItem.Initialize: '{_filePath}', mode: 0x{grfMode:X}");
+                        return;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"IInitializeWithItem.Initialize error: {ex.Message}");
+            }
+            Log($"IInitializeWithItem.Initialize completed (path not resolved), mode: 0x{grfMode:X}");
+        }
+        #endregion
 
         #region IPersistFile
         public void GetClassID(out Guid pClassID)
@@ -265,6 +298,39 @@ namespace FastFolders.ShellExt
         int DragLeave();
         [PreserveSig]
         int Drop(IntPtr pDataObj, uint grfKeyState, POINTL pt, ref uint pdwEffect);
+    }
+
+    [ComImport]
+    [Guid("b7a8b2dd-0405-11d0-9a40-00a0c90ab50f")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IInitializeWithFile
+    {
+        void Initialize([MarshalAs(UnmanagedType.LPWStr)] string pszFilePath, uint grfMode);
+    }
+
+    [ComImport]
+    [Guid("7f738859-fc2d-487c-9a56-92e111eab143")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IInitializeWithItem
+    {
+        void Initialize(IShellItem psi, uint grfMode);
+    }
+
+    [ComImport]
+    [Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IShellItem
+    {
+        [PreserveSig]
+        int BindToHandler(IntPtr pbc, [In] ref Guid bhid, [In] ref Guid riid, out IntPtr ppv);
+        [PreserveSig]
+        int GetParent(out IShellItem ppsi);
+        [PreserveSig]
+        int GetDisplayName(uint sigdnName, [MarshalAs(UnmanagedType.LPWStr)] out string ppszName);
+        [PreserveSig]
+        int GetAttributes(uint sfgaoMask, out uint psfgaoAttribs);
+        [PreserveSig]
+        int Compare(IShellItem psi, uint hint, out int piOrder);
     }
 
     [StructLayout(LayoutKind.Sequential)]

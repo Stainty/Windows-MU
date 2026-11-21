@@ -10,6 +10,8 @@
         ShowActivated="False"
         Width="310"
         SizeToContent="Height"
+        KeyDown="Window_KeyDown"
+        PreviewMouseLeftButtonDown="Panel_PreviewMouseLeftButtonDown"
         AllowDrop="True"
         DragOver="Panel_DragOver"
         Drop="Panel_Drop">
@@ -99,99 +101,95 @@
             BorderBrush="#4400A2FF" 
             BorderThickness="1.5" 
             CornerRadius="16" 
-            Padding="14" 
+            Padding="10" 
             HorizontalAlignment="Stretch"
             MaxHeight="420">
         <Border.Effect>
             <DropShadowEffect BlurRadius="30" ShadowDepth="8" Direction="270" Opacity="0.55" Color="Black"/>
         </Border.Effect>
 
-        <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
-                <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
+        <!-- Pure minimalist grid of items -->
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid>
+                <!-- Empty state -->
+                <TextBlock x:Name="TxtEmptyHint" 
+                           Text="Папка пуста&#x0a;Перетащите сюда файлы" 
+                           Foreground="#888888" 
+                           FontSize="12" 
+                           TextAlignment="Center" 
+                           Margin="0,30,0,30" 
+                           Visibility="Collapsed"/>
 
-            <!-- Header -->
-            <DockPanel Grid.Row="0" Margin="0,0,0,12">
-                <TextBlock x:Name="TxtTitle" Text="FastFolder" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" VerticalAlignment="Center"/>
-                <TextBlock x:Name="TxtStyleTag" Text="Custom Style" Foreground="#00A2FF" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-            </DockPanel>
-
-            <!-- Grid of Items (Android style 4 columns) -->
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <Grid>
-                    <!-- Empty state -->
-                    <TextBlock x:Name="TxtEmptyHint" 
-                               Text="Папка пуста&#x0a;Перетащите сюда файлы" 
-                               Foreground="#888888" 
-                               FontSize="12" 
-                               TextAlignment="Center" 
-                               Margin="0,30,0,30" 
-                               Visibility="Collapsed"/>
-
-                    <ItemsControl x:Name="ItemsList">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <UniformGrid Columns="4"/>
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Margin="3" Padding="6" Background="Transparent" CornerRadius="8"
-                                        Cursor="Hand"
-                                        AllowDrop="True"
-                                        PreviewMouseLeftButtonDown="Item_PreviewMouseLeftButtonDown"
-                                        MouseMove="Item_MouseMove"
-                                        MouseLeftButtonUp="Item_MouseLeftButtonUp"
-                                        DragOver="Item_DragOver"
-                                        Drop="Item_Drop">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Style.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter Property="Background" Value="#33FFFFFF"/>
-                                                </Trigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                    <Border.ContextMenu>
-                                        <ContextMenu Opened="ItemContextMenu_Opened" Closed="ItemContextMenu_Closed">
-                                            <MenuItem Header="Открыть" Click="MenuItemOpen_Click" FontWeight="SemiBold">
-                                                <MenuItem.Icon>
-                                                    <TextBlock Text="▶" FontSize="10" Foreground="#00A2FF" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                                                </MenuItem.Icon>
-                                            </MenuItem>
-                                            <MenuItem Header="Показать в хранилище" Click="MenuItemShowInStorage_Click">
-                                                <MenuItem.Icon>
-                                                    <TextBlock Text="📁" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                                                </MenuItem.Icon>
-                                            </MenuItem>
-                                            <Separator/>
-                                            <MenuItem Header="Удалить" Click="MenuItemDelete_Click" Foreground="#FF6B6B">
-                                                <MenuItem.Icon>
-                                                    <TextBlock Text="✕" FontSize="11" FontWeight="Bold" Foreground="#FF6B6B" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                                                </MenuItem.Icon>
-                                            </MenuItem>
-                                        </ContextMenu>
-                                    </Border.ContextMenu>
-                                    <StackPanel HorizontalAlignment="Center">
-                                        <Image Source="{Binding IconSource}" Width="36" Height="36" Margin="0,0,0,4"/>
-                                        <TextBlock Text="{Binding DisplayName}" Foreground="#E0E0E0" FontSize="11" 
-                                                   TextTrimming="CharacterEllipsis" MaxWidth="62" TextAlignment="Center"/>
-                                    </StackPanel>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </Grid>
-            </ScrollViewer>
-
-            <!-- Footer: Quick Hint -->
-            <Border Grid.Row="2" Margin="0,10,0,0" Padding="6" Background="#18FFFFFF" CornerRadius="6">
-                <TextBlock Text="Нажмите для открытия • Перетащите наружу для копирования" Foreground="#999999" FontSize="10" TextAlignment="Center"/>
-            </Border>
-        </Grid>
+                <ItemsControl x:Name="ItemsList">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Columns="4"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Margin="3" Padding="6" CornerRadius="8"
+                                    Cursor="Hand"
+                                    AllowDrop="True"
+                                    PreviewMouseLeftButtonDown="Item_PreviewMouseLeftButtonDown"
+                                    MouseMove="Item_MouseMove"
+                                    MouseLeftButtonUp="Item_MouseLeftButtonUp"
+                                    DragOver="Item_DragOver"
+                                    Drop="Item_Drop">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="Transparent"/>
+                                        <Setter Property="BorderThickness" Value="1.5"/>
+                                        <Setter Property="BorderBrush" Value="Transparent"/>
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Background" Value="#25FFFFFF"/>
+                                            </Trigger>
+                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                <Setter Property="Background" Value="#4400A2FF"/>
+                                                <Setter Property="BorderBrush" Value="#CC00A2FF"/>
+                                            </DataTrigger>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding IsSelected}" Value="True"/>
+                                                    <Condition Binding="{Binding RelativeSource={RelativeSource Self}, Path=IsMouseOver}" Value="True"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Background" Value="#5D00A2FF"/>
+                                                <Setter Property="BorderBrush" Value="#FF00A2FF"/>
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <Border.ContextMenu>
+                                    <ContextMenu Opened="ItemContextMenu_Opened" Closed="ItemContextMenu_Closed">
+                                        <MenuItem Header="Открыть" Click="MenuItemOpen_Click" FontWeight="SemiBold">
+                                            <MenuItem.Icon>
+                                                <TextBlock Text="▶" FontSize="10" Foreground="#00A2FF" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                            </MenuItem.Icon>
+                                        </MenuItem>
+                                        <MenuItem Header="Показать в хранилище" Click="MenuItemShowInStorage_Click">
+                                            <MenuItem.Icon>
+                                                <TextBlock Text="📁" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                            </MenuItem.Icon>
+                                        </MenuItem>
+                                        <Separator/>
+                                        <MenuItem Header="Удалить" Click="MenuItemDelete_Click" Foreground="#FF6B6B">
+                                            <MenuItem.Icon>
+                                                <TextBlock Text="✕" FontSize="11" FontWeight="Bold" Foreground="#FF6B6B" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                            </MenuItem.Icon>
+                                        </MenuItem>
+                                    </ContextMenu>
+                                </Border.ContextMenu>
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Image Source="{Binding IconSource}" Width="36" Height="36" Margin="0,0,0,4"/>
+                                    <TextBlock Text="{Binding DisplayName}" Foreground="#E0E0E0" FontSize="11" 
+                                               TextTrimming="CharacterEllipsis" MaxWidth="62" TextAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Grid>
+        </ScrollViewer>
     </Border>
 </Window>
