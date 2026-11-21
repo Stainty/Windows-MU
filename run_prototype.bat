@@ -1,0 +1,3 @@
+@echo off
+echo Starting FastFolders Prototype (Stage 0)...
+start "" "%~dp0prototype\FastFolders.Prototype\bin\Release\net8.0-windows\FastFolders.Prototype.exe"

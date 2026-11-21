@@ -1,0 +1,77 @@
+<Window x:Class="FastFolders.Prototype.HoverPanelWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="FastFolder Panel"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        SizeToContent="WidthAndHeight"
+        AllowDrop="True">
+
+    <Border Background="#E61E1E1E" 
+            BorderBrush="#44FFFFFF" 
+            BorderThickness="1" 
+            CornerRadius="14" 
+            Padding="14" 
+            Width="300"
+            MaxHeight="420">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="25" ShadowDepth="6" Direction="270" Opacity="0.5" Color="Black"/>
+        </Border.Effect>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Header -->
+            <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                <TextBlock x:Name="TxtTitle" Text="FastFolder" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
+                <TextBlock Text="Android Style" Foreground="#88FFFFFF" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </DockPanel>
+
+            <!-- Grid of Items (Android style 4 columns) -->
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl x:Name="ItemsList">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Columns="4"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Margin="4" Padding="6" Background="Transparent" CornerRadius="8"
+                                    Cursor="Hand"
+                                    PreviewMouseLeftButtonDown="Item_PreviewMouseLeftButtonDown"
+                                    MouseMove="Item_MouseMove">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Background" Value="#33FFFFFF"/>
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Image Source="{Binding IconSource}" Width="36" Height="36" Margin="0,0,0,4"/>
+                                    <TextBlock Text="{Binding DisplayName}" Foreground="#DDDDDD" FontSize="11" 
+                                               TextTrimming="CharacterEllipsis" MaxWidth="60" TextAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <!-- Drag & Drop Hint Footer -->
+            <Border Grid.Row="2" Margin="0,10,0,0" Padding="6" Background="#22FFFFFF" CornerRadius="6">
+                <TextBlock Text="Перетащите файлы сюда (Drop Target)" Foreground="#AAAAAA" FontSize="10" TextAlignment="Center"/>
+            </Border>
+        </Grid>
+    </Border>
+</Window>
