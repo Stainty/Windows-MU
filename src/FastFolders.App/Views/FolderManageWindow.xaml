@@ -1,0 +1,75 @@
+<Window x:Class="FastFolders.App.Views.FolderManageWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Управление содержимым FastFolder" 
+        SizeToContent="Height"
+        Width="500"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="NoResize"
+        Background="#1E1E1E">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,16">
+            <TextBlock x:Name="TxtTitle" Text="FastFolder" Foreground="#FFFFFF" FontSize="18" FontWeight="Bold"/>
+            <TextBlock x:Name="TxtGuid" Text="ID: ..." Foreground="#777777" FontSize="11" Margin="0,2,0,0"/>
+        </StackPanel>
+
+        <!-- Rename Section -->
+        <GroupBox Grid.Row="1" Header="Имя FastFolder" Foreground="#DDDDDD" Margin="0,0,0,14">
+            <Grid Margin="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="TxtFolderName" Height="30" VerticalContentAlignment="Center" Padding="6,0"
+                         Background="#252526" Foreground="#FFFFFF" BorderBrush="#3E3E42" BorderThickness="1"/>
+                <Button Grid.Column="1" Content="Применить" Click="BtnRename_Click" Margin="8,0,0,0" Padding="12,0" Height="30"
+                        Background="#3E3E42" Foreground="#FFFFFF" BorderThickness="0" FontSize="11"/>
+            </Grid>
+        </GroupBox>
+
+        <!-- Style Section -->
+        <GroupBox Grid.Row="2" Header="Оформление" Foreground="#DDDDDD" Margin="0,0,0,14">
+            <StackPanel Margin="10">
+                <RadioButton x:Name="RbWindowsStyle" Content="Windows Style (стандартное оформление Windows)" 
+                             Foreground="#FFFFFF" Margin="0,0,0,6" Checked="RbStyle_Checked"/>
+                <RadioButton x:Name="RbCustomStyle" Content="Custom Style (фирменный стиль FastFolders)" 
+                             Foreground="#FFFFFF" Checked="RbStyle_Checked"/>
+            </StackPanel>
+        </GroupBox>
+
+        <!-- Items Overview Section -->
+        <GroupBox Grid.Row="3" Header="Содержимое" Foreground="#DDDDDD" Margin="0,0,0,16">
+            <StackPanel Margin="10">
+                <ListBox x:Name="ListItems" MaxHeight="140" Background="#252526" Foreground="#DDDDDD" BorderThickness="0">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Margin="2">
+                                <TextBlock Text="{Binding DisplayName}" Foreground="#4FC1FF" FontSize="12"/>
+                                <TextBlock Text="{Binding Kind}" Foreground="#888888" FontSize="10" HorizontalAlignment="Right"/>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock x:Name="TxtEmptyHint" Text="Контейнер пуст. Элементы добавляются перетаскиванием (Drag &amp; Drop)." 
+                           Foreground="#888888" FontSize="11" FontStyle="Italic" TextWrapping="Wrap" Margin="0,4,0,0"/>
+            </StackPanel>
+        </GroupBox>
+
+        <!-- Footer Buttons -->
+        <DockPanel Grid.Row="4" Margin="0,6,0,0">
+            <Button Content="Удалить FastFolder..." Click="BtnDeleteFolder_Click" Background="#C42B1C" Foreground="#FFFFFF" 
+                    Padding="14,6" BorderThickness="0" FontSize="11"/>
+            <Button Content="Закрыть" Click="BtnClose_Click" HorizontalAlignment="Right" Background="#0E639C" Foreground="#FFFFFF" 
+                    Padding="22,6" BorderThickness="0" FontWeight="SemiBold"/>
+        </DockPanel>
+    </Grid>
+</Window>

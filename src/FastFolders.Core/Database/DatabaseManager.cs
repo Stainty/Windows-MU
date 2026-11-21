@@ -111,6 +111,97 @@ namespace FastFolders.Core.Database
             cmd.ExecuteNonQuery();
         }
 
+        public FolderModel? GetFolderById(string folderId)
+        {
+            using var connection = new SqliteConnection(_connectionString);
+            connection.Open();
+
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "SELECT Id, DisplayName, Style, CreatedAt FROM Folders WHERE Id = $id";
+            cmd.Parameters.AddWithValue("$id", folderId);
+
+            using var reader = cmd.ExecuteReader();
+            if (reader.Read())
+            {
+                return new FolderModel
+                {
+                    Id = reader.GetString(0),
+                    DisplayName = reader.GetString(1),
+                    Style = Enum.TryParse<FolderStyle>(reader.GetString(2), out var st) ? st : FolderStyle.Windows,
+                    CreatedAt = DateTime.TryParse(reader.GetString(3), out var dt) ? dt : DateTime.UtcNow
+                };
+            }
+            return null;
+        }
+
+        public void UpdateFolderDisplayName(string folderId, string newDisplayName)
+        {
+            using var connection = new SqliteConnection(_connectionString);
+            connection.Open();
+
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "UPDATE Folders SET DisplayName = $name WHERE Id = $id";
+            cmd.Parameters.AddWithValue("$name", newDisplayName);
+            cmd.Parameters.AddWithValue("$id", folderId);
+            cmd.ExecuteNonQuery();
+        }
+
+        public void UpdateFolderStyle(string folderId, FolderStyle style)
+        {
+            using var connection = new SqliteConnection(_connectionString);
+            connection.Open();
+
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "UPDATE Folders SET Style = $style WHERE Id = $id";
+            cmd.Parameters.AddWithValue("$style", style.ToString());
+            cmd.Parameters.AddWithValue("$id", folderId);
+            cmd.ExecuteNonQuery();
+        }
+
+        public FolderStyle ToggleFolderStyle(string folderId)
+        {
+            var folder = GetFolderById(folderId);
+            if (folder == null) return FolderStyle.Windows;
+
+            var newStyle = folder.Style == FolderStyle.Windows ? FolderStyle.Custom : FolderStyle.Windows;
+            UpdateFolderStyle(folderId, newStyle);
+            return newStyle;
+        }
+
+        public List<ItemModel> GetItemsByFolderId(string folderId)
+        {
+            var list = new List<ItemModel>();
+            using var connection = new SqliteConnection(_connectionString);
+            connection.Open();
+
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = @"
+                SELECT Id, FolderId, DisplayName, Kind, RelativeStoragePath, ShortcutRelativePath, OrderIndex, CreatedAt, IsMissing
+                FROM Items
+                WHERE FolderId = $folderId
+                ORDER BY OrderIndex ASC, CreatedAt ASC
+            ";
+            cmd.Parameters.AddWithValue("$folderId", folderId);
+
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                list.Add(new ItemModel
+                {
+                    Id = reader.GetString(0),
+                    FolderId = reader.IsDBNull(1) ? null : reader.GetString(1),
+                    DisplayName = reader.GetString(2),
+                    Kind = Enum.TryParse<ItemKind>(reader.GetString(3), out var k) ? k : ItemKind.StoredFile,
+                    RelativeStoragePath = reader.IsDBNull(4) ? null : reader.GetString(4),
+                    ShortcutRelativePath = reader.IsDBNull(5) ? null : reader.GetString(5),
+                    OrderIndex = reader.GetInt32(6),
+                    CreatedAt = DateTime.TryParse(reader.GetString(7), out var dt) ? dt : DateTime.UtcNow,
+                    IsMissing = reader.GetInt32(8) != 0
+                });
+            }
+            return list;
+        }
+
         public void DeleteFolder(string folderId)
         {
             using var connection = new SqliteConnection(_connectionString);

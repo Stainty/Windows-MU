@@ -2,8 +2,12 @@
 using System.IO;
 using System.Threading;
 using System.Windows;
+using FastFolders.App.Registration;
 using FastFolders.App.Tray;
 using FastFolders.App.Views;
+using FastFolders.Core.IPC;
+using FastFolders.Core.Lifecycle;
+using FastFolders.Core.Models;
 using FastFolders.Core.Storage;
 using WpfMessageBox = System.Windows.MessageBox;
 
@@ -14,6 +18,9 @@ namespace FastFolders.App
         private const string MutexName = "Local\\FastFolders_App_SingleInstance";
         private Mutex? _singleInstanceMutex;
         private TrayIconManager? _trayManager;
+        private LibraryManager? _library;
+        private DesktopWatcher? _desktopWatcher;
+        private IpcServer? _ipcServer;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -21,22 +28,49 @@ namespace FastFolders.App
 
             SetupExceptionHandling();
 
-            // 1. Single Instance Check
+            // 1. Handle no-op verb immediately
+            if (e.Args.Length > 0 && e.Args[0].Equals("--noop", StringComparison.OrdinalIgnoreCase))
+            {
+                Shutdown(0);
+                return;
+            }
+
+            // 2. Check if another instance is already running
             bool createdNew;
             _singleInstanceMutex = new Mutex(true, MutexName, out createdNew);
+
             if (!createdNew)
             {
+                // Forward command line arguments to the running instance via IPC
+                if (e.Args.Length >= 2)
+                {
+                    string command = e.Args[0].TrimStart('-').ToUpperInvariant();
+                    string path = e.Args[1];
+
+                    bool sent = IpcClient.Send(new IpcMessage
+                    {
+                        Command = command,
+                        Payload = path
+                    });
+
+                    if (sent)
+                    {
+                        Shutdown(0);
+                        return;
+                    }
+                }
+
                 WpfMessageBox.Show(
                     "FastFolders уже запущен и работает в системном трее (возле часов Windows).",
                     "FastFolders",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
 
-                Shutdown();
+                Shutdown(0);
                 return;
             }
 
-            // 2. Load Config & Verify Library
+            // 3. Load Config & Verify Library
             var config = ConfigManager.LoadConfig();
 
             if (string.IsNullOrWhiteSpace(config.LibraryPath) || !Directory.Exists(config.LibraryPath))
@@ -46,7 +80,7 @@ namespace FastFolders.App
                 bool? result = firstRun.ShowDialog();
                 if (result != true)
                 {
-                    Shutdown();
+                    Shutdown(0);
                     return;
                 }
                 config = ConfigManager.LoadConfig();
@@ -71,7 +105,7 @@ namespace FastFolders.App
                         var firstRun = new FirstRunWindow();
                         if (firstRun.ShowDialog() != true)
                         {
-                            Shutdown();
+                            Shutdown(0);
                             return;
                         }
                         config = ConfigManager.LoadConfig();
@@ -80,18 +114,106 @@ namespace FastFolders.App
                 }
             }
 
-            // 3. Initialize Tray Icon
+            _library = new LibraryManager(config.LibraryPath!);
+            _library.Log($"[App] Приложение запущено (PID: {Environment.ProcessId}). Args: {string.Join(" ", e.Args)}");
+
+            // 4. Register Shell Context Menu & ShellNew in Registry
+            ShellRegistryManager.RegisterShellIntegration();
+
+            // 5. Start Desktop Watcher
+            _desktopWatcher = new DesktopWatcher(_library);
+            _desktopWatcher.Start();
+
+            // 6. Start IPC Server for Shell Context Menu actions
+            _ipcServer = new IpcServer();
+            _ipcServer.MessageReceived += OnIpcMessageReceived;
+            _ipcServer.Start();
+
+            // 7. Initialize Tray Icon
             _trayManager = new TrayIconManager();
             _trayManager.ExitRequested += OnExitRequested;
 
             _trayManager.ShowNotification(
                 "FastFolders запущен",
-                "Приложение работает в фоновом режиме. Нажмите по значку в трее для настроек.",
+                "Контекстное меню и рабочий стол активны. Нажмите по значку в трее для настроек.",
+                System.Windows.Forms.ToolTipIcon.Info);
+
+            // 8. If started with arguments on first instance, handle them
+            if (e.Args.Length >= 2)
+            {
+                string command = e.Args[0].TrimStart('-').ToUpperInvariant();
+                string path = e.Args[1];
+                HandleCommand(command, path);
+            }
+        }
+
+        private void OnIpcMessageReceived(IpcMessage msg)
+        {
+            _library?.Log($"[IPC] Получено сообщение: Command={msg.Command}, Payload={msg.Payload}");
+            Dispatcher.Invoke(() =>
+            {
+                HandleCommand(msg.Command, msg.Payload);
+            });
+        }
+
+        private void HandleCommand(string command, string path)
+        {
+            if (_library == null) return;
+
+            if (command == "MANAGE")
+            {
+                OpenFolderManageWindow(path);
+            }
+            else if (command == "TOGGLE-STYLE" || command == "TOGGLE_STYLE")
+            {
+                ToggleFolderStyle(path);
+            }
+        }
+
+        private void OpenFolderManageWindow(string filePath)
+        {
+            if (_library == null || !File.Exists(filePath)) return;
+
+            var window = new FolderManageWindow(filePath, _library);
+            window.Show();
+            window.Activate();
+        }
+
+        private void ToggleFolderStyle(string filePath)
+        {
+            if (_library == null || !File.Exists(filePath)) return;
+
+            var desc = FolderDescriptor.EnsureInitialized(filePath);
+            var newStyle = _library.Database.ToggleFolderStyle(desc.FolderId);
+            string name = Path.GetFileNameWithoutExtension(filePath);
+
+            _trayManager?.ShowNotification(
+                $"Стиль изменен: {name}",
+                $"Оформление переключено на: {(newStyle == FolderStyle.Custom ? "Custom Style" : "Windows Style")}",
                 System.Windows.Forms.ToolTipIcon.Info);
         }
 
         private void OnExitRequested()
         {
+            Cleanup();
+            Shutdown(0);
+        }
+
+        protected override void OnExit(ExitEventArgs e)
+        {
+            _library?.Log($"[App] Приложение завершается (ExitCode: {e.ApplicationExitCode})");
+            Cleanup();
+            base.OnExit(e);
+        }
+
+        private void Cleanup()
+        {
+            _desktopWatcher?.Dispose();
+            _desktopWatcher = null;
+
+            _ipcServer?.Dispose();
+            _ipcServer = null;
+
             _trayManager?.Dispose();
             _trayManager = null;
 
@@ -101,19 +223,6 @@ namespace FastFolders.App
                 _singleInstanceMutex.Dispose();
                 _singleInstanceMutex = null;
             }
-
-            Shutdown();
-        }
-
-        protected override void OnExit(ExitEventArgs e)
-        {
-            _trayManager?.Dispose();
-            if (_singleInstanceMutex != null)
-            {
-                try { _singleInstanceMutex.ReleaseMutex(); } catch { }
-                _singleInstanceMutex.Dispose();
-            }
-            base.OnExit(e);
         }
 
         private void SetupExceptionHandling()
