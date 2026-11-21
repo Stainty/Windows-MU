@@ -11,8 +11,12 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using FastFolders.Core.Desktop;
 using FastFolders.Core.Models;
+using FastFolders.Core.Storage;
 using WpfPoint = System.Windows.Point;
 using WpfColor = System.Windows.Media.Color;
+using WpfDragEventArgs = System.Windows.DragEventArgs;
+using WpfDataFormats = System.Windows.DataFormats;
+using WpfDragDropEffects = System.Windows.DragDropEffects;
 
 namespace FastFolders.App.Views
 {
@@ -65,10 +69,19 @@ namespace FastFolders.App.Views
         const int WS_EX_NOACTIVATE = 0x08000000;
         const int WS_EX_TOOLWINDOW = 0x00000080;
 
-        public HoverPanelWindow()
+        private LibraryManager? _library;
+        public event Action<string>? FolderContentsChanged;
+
+        public HoverPanelWindow(LibraryManager? library = null)
         {
+            _library = library;
             InitializeComponent();
             ItemsList.ItemsSource = Items;
+        }
+
+        public void SetLibrary(LibraryManager library)
+        {
+            _library = library;
         }
 
         protected override void OnSourceInitialized(EventArgs e)
@@ -162,6 +175,7 @@ namespace FastFolders.App.Views
 
         public bool IsCursorInsideUnion(int screenX, int screenY)
         {
+            // If dragging an item out, let the panel close immediately when cursor leaves
             // Bridge threshold between icon and panel (20px)
             const int bridge = 20;
 
@@ -200,6 +214,169 @@ namespace FastFolders.App.Views
             return false;
         }
 
+        private void Panel_DragOver(object sender, WpfDragEventArgs e)
+        {
+            if (e.Data.GetDataPresent(WpfDataFormats.FileDrop))
+            {
+                e.Effects = WpfDragDropEffects.Copy;
+                e.Handled = true;
+            }
+            else
+            {
+                e.Effects = WpfDragDropEffects.None;
+            }
+        }
+
+        private void Panel_Drop(object sender, WpfDragEventArgs e)
+        {
+            if (_library == null || string.IsNullOrEmpty(CurrentFolderId)) return;
+
+            if (e.Data.GetDataPresent(WpfDataFormats.FileDrop))
+            {
+                var files = e.Data.GetData(WpfDataFormats.FileDrop) as string[];
+                if (files != null && files.Length > 0)
+                {
+                    _library.Storage.ImportPaths(CurrentFolderId, files, PromptExecutableAction);
+                    ReloadFolderItems();
+                    FolderContentsChanged?.Invoke(CurrentFolderId);
+                    e.Handled = true;
+                }
+            }
+        }
+
+        private void Item_DragOver(object sender, WpfDragEventArgs e)
+        {
+            if (e.Data.GetDataPresent("FastFolders.Item"))
+            {
+                e.Effects = WpfDragDropEffects.Move;
+                e.Handled = true;
+            }
+            else if (e.Data.GetDataPresent(WpfDataFormats.FileDrop))
+            {
+                e.Effects = WpfDragDropEffects.Copy;
+                e.Handled = true;
+            }
+        }
+
+        private void Item_Drop(object sender, WpfDragEventArgs e)
+        {
+            if (_library == null || string.IsNullOrEmpty(CurrentFolderId)) return;
+
+            if (e.Data.GetDataPresent("FastFolders.Item") &&
+                sender is FrameworkElement targetEl &&
+                targetEl.DataContext is FolderItemViewModel targetItem)
+            {
+                string sourceId = (string)e.Data.GetData("FastFolders.Item");
+                if (sourceId != targetItem.Id)
+                {
+                    var sourceItem = Items.FirstOrDefault(i => i.Id == sourceId);
+                    if (sourceItem != null)
+                    {
+                        int oldIndex = Items.IndexOf(sourceItem);
+                        int newIndex = Items.IndexOf(targetItem);
+                        if (oldIndex >= 0 && newIndex >= 0)
+                        {
+                            Items.Move(oldIndex, newIndex);
+                            for (int i = 0; i < Items.Count; i++)
+                            {
+                                _library.Database.UpdateItemOrder(Items[i].Id, i);
+                            }
+                            FolderContentsChanged?.Invoke(CurrentFolderId);
+                            e.Handled = true;
+                            return;
+                        }
+                    }
+                }
+            }
+
+            // Fallback to regular drop
+            Panel_Drop(sender, e);
+        }
+
+        public void ReloadFolderItems()
+        {
+            if (_library == null || string.IsNullOrEmpty(CurrentFolderId)) return;
+
+            var dbItems = _library.Database.GetItemsByFolderId(CurrentFolderId);
+            Items.Clear();
+
+            foreach (var item in dbItems)
+            {
+                string targetPath = _library.GetItemFullPath(item);
+                Items.Add(new FolderItemViewModel
+                {
+                    Id = item.Id,
+                    DisplayName = item.DisplayName,
+                    TargetPath = targetPath,
+                    Kind = item.Kind,
+                    IconSource = ExtractSystemIcon(targetPath)
+                });
+            }
+
+            TxtEmptyHint.Visibility = (Items.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private bool PromptExecutableAction(string exePath)
+        {
+            string fileName = Path.GetFileName(exePath);
+            var result = System.Windows.MessageBox.Show(
+                $"Вы переносите исполняемый файл \"{fileName}\".\n\n" +
+                "Рекомендуется создать ярлык на программу, чтобы сохранить доступ к её файлам и зависимостям.\n\n" +
+                "Создать ярлык в FastFolder (Да) или переместить файл целиком (Нет)?",
+                "Импорт программы",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+
+            return result == MessageBoxResult.Yes;
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Auto)]
+        static extern IntPtr SHGetFileInfo(string pszPath, uint dwFileAttributes, ref SHFILEINFO psfi, uint cbFileInfo, uint uFlags);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        static extern bool DestroyIcon(IntPtr hIcon);
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        struct SHFILEINFO
+        {
+            public IntPtr hIcon;
+            public int iIcon;
+            public uint dwAttributes;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+            public string szDisplayName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)]
+            public string szTypeName;
+        }
+
+        public static BitmapSource? ExtractSystemIcon(string path)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(path)) return null;
+
+                SHFILEINFO shfi = new SHFILEINFO();
+                IntPtr hIcon = SHGetFileInfo(
+                    path,
+                    0,
+                    ref shfi,
+                    (uint)Marshal.SizeOf(shfi),
+                    0x000000100 /* SHGFI_ICON */ | 0x000000000 /* SHGFI_LARGEICON */);
+
+                if (shfi.hIcon != IntPtr.Zero)
+                {
+                    var img = Imaging.CreateBitmapSourceFromHIcon(
+                        shfi.hIcon,
+                        Int32Rect.Empty,
+                        BitmapSizeOptions.FromEmptyOptions());
+                    DestroyIcon(shfi.hIcon);
+                    img.Freeze();
+                    return img;
+                }
+            }
+            catch { }
+            return null;
+        }
+
         private void Item_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
             _dragStartPoint = e.GetPosition(null);
@@ -222,7 +399,8 @@ namespace FastFolders.App.Views
                         {
                             _isDragging = true;
                             var data = new System.Windows.DataObject(System.Windows.DataFormats.FileDrop, new string[] { item.TargetPath });
-                            System.Windows.DragDrop.DoDragDrop(element, data, System.Windows.DragDropEffects.Copy);
+                            data.SetData("FastFolders.Item", item.Id);
+                            System.Windows.DragDrop.DoDragDrop(element, data, System.Windows.DragDropEffects.Copy | System.Windows.DragDropEffects.Move);
                             _isDragging = false;
                         }
                     }

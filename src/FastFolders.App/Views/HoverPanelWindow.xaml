@@ -9,7 +9,9 @@
         ShowInTaskbar="False"
         Width="310"
         SizeToContent="Height"
-        AllowDrop="True">
+        AllowDrop="True"
+        DragOver="Panel_DragOver"
+        Drop="Panel_Drop">
 
     <Border x:Name="PanelBorder"
             Background="#EE1A1E26" 
@@ -58,9 +60,12 @@
                             <DataTemplate>
                                 <Border Margin="3" Padding="6" Background="Transparent" CornerRadius="8"
                                         Cursor="Hand"
+                                        AllowDrop="True"
                                         PreviewMouseLeftButtonDown="Item_PreviewMouseLeftButtonDown"
                                         MouseMove="Item_MouseMove"
-                                        MouseLeftButtonUp="Item_MouseLeftButtonUp">
+                                        MouseLeftButtonUp="Item_MouseLeftButtonUp"
+                                        DragOver="Item_DragOver"
+                                        Drop="Item_Drop">
                                     <Border.Style>
                                         <Style TargetType="Border">
                                             <Style.Triggers>

@@ -60,13 +60,43 @@ namespace FastFolders.App.Hover
         {
             _library = library;
             _desktopWatcher = desktopWatcher;
-            _panel = new HoverPanelWindow();
+            _panel = new HoverPanelWindow(_library);
+            _panel.FolderContentsChanged += OnPanelFolderContentsChanged;
 
             _timer = new DispatcherTimer(DispatcherPriority.Render)
             {
                 Interval = TimeSpan.FromMilliseconds(40)
             };
             _timer.Tick += OnTimerTick;
+        }
+
+        private void OnPanelFolderContentsChanged(string folderId)
+        {
+            try
+            {
+                var folder = _library.Database.GetFolderById(folderId);
+                if (folder != null)
+                {
+                    var dbItems = _library.Database.GetItemsByFolderId(folderId);
+                    var itemPaths = dbItems?.Select(i => _library.GetItemFullPath(i)).Where(p => !string.IsNullOrEmpty(p)).Take(4).ToList();
+
+                    string desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+                    string ffolderPath = Path.Combine(desktopDir, $"{folder.DisplayName}.ffolder");
+
+                    string cacheDir = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "FastFolders", "Cache", "Icons");
+                    Directory.CreateDirectory(cacheDir);
+                    string icoPath = Path.Combine(cacheDir, $"container_{folder.Style.ToString().ToLower()}.ico");
+
+                    FastFolders.App.Icons.IconComposer.UpdateContainerIcon(folder.Style, icoPath, itemPaths, ffolderPath);
+                    _library.Log($"[HoverManager] Обновлен динамический значок для '{folder.DisplayName}' ({itemPaths?.Count ?? 0} миниатюр)");
+                }
+            }
+            catch (Exception ex)
+            {
+                _library.Log($"[HoverManager] Ошибка обновления значка при изменении содержимого: {ex.Message}");
+            }
         }
 
         public void Start()

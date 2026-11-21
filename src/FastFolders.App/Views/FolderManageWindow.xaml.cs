@@ -211,5 +211,75 @@ namespace FastFolders.App.Views
         {
             Close();
         }
+
+        private void BtnAddFiles_Click(object sender, RoutedEventArgs e)
+        {
+            if (_folder == null) return;
+
+            var ofd = new Microsoft.Win32.OpenFileDialog
+            {
+                Multiselect = true,
+                Title = "Выберите файлы для добавления в FastFolder"
+            };
+
+            if (ofd.ShowDialog() == true && ofd.FileNames.Length > 0)
+            {
+                _library.Storage.ImportPaths(_folder.Id, ofd.FileNames);
+                RefreshItemsList();
+                UpdateDynamicIcon();
+            }
+        }
+
+        private void BtnDeleteItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (_folder == null || ListItems.SelectedItem is not ItemModel selectedItem) return;
+
+            var res = WpfMessageBox.Show(
+                $"Удалить элемент \"{selectedItem.DisplayName}\" из FastFolder?\n\nФайл будет перемещен в Корзину Windows.",
+                "Подтверждение удаления",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+
+            if (res == MessageBoxResult.Yes)
+            {
+                string targetPath = _library.GetItemFullPath(selectedItem);
+                if (File.Exists(targetPath) || Directory.Exists(targetPath))
+                {
+                    try
+                    {
+                        SendToRecycleBin(targetPath);
+                    }
+                    catch { }
+                }
+
+                _library.Database.DeleteItem(selectedItem.Id);
+                _library.Log($"[FolderManageWindow] Удален элемент '{selectedItem.DisplayName}' из '{_folder.DisplayName}'");
+                RefreshItemsList();
+                UpdateDynamicIcon();
+            }
+        }
+
+        private void RefreshItemsList()
+        {
+            if (_folder == null) return;
+            var items = _library.Database.GetItemsByFolderId(_folder.Id);
+            ListItems.ItemsSource = items;
+            TxtEmptyHint.Visibility = (items == null || items.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void UpdateDynamicIcon()
+        {
+            if (_folder == null) return;
+            var dbItems = _library.Database.GetItemsByFolderId(_folder.Id);
+            var itemPaths = dbItems?.Select(i => _library.GetItemFullPath(i)).Where(p => !string.IsNullOrEmpty(p)).Take(4).ToList();
+
+            string cacheDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "FastFolders", "Cache", "Icons");
+            Directory.CreateDirectory(cacheDir);
+            string icoPath = Path.Combine(cacheDir, $"container_{_folder.Style.ToString().ToLower()}.ico");
+
+            FastFolders.App.Icons.IconComposer.UpdateContainerIcon(_folder.Style, icoPath, itemPaths, _filePath);
+        }
     }
 }

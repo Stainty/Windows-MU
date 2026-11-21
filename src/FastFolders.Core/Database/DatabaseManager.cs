@@ -216,5 +216,135 @@ namespace FastFolders.Core.Database
             cmd.Parameters.AddWithValue("$id", folderId);
             cmd.ExecuteNonQuery();
         }
+
+        public void InsertItem(ItemModel item)
+        {
+            using var connection = new SqliteConnection(_connectionString);
+            connection.Open();
+
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = @"
+                INSERT INTO Items (Id, FolderId, DisplayName, Kind, RelativeStoragePath, ShortcutRelativePath, OrderIndex, CreatedAt, IsMissing)
+                VALUES ($id, $folderId, $name, $kind, $relStorage, $relShortcut, $orderIndex, $created, $isMissing);
+            ";
+            cmd.Parameters.AddWithValue("$id", item.Id);
+            cmd.Parameters.AddWithValue("$folderId", (object?)item.FolderId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$name", item.DisplayName);
+            cmd.Parameters.AddWithValue("$kind", item.Kind.ToString());
+            cmd.Parameters.AddWithValue("$relStorage", (object?)item.RelativeStoragePath ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$relShortcut", (object?)item.ShortcutRelativePath ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$orderIndex", item.OrderIndex);
+            cmd.Parameters.AddWithValue("$created", item.CreatedAt.ToString("o"));
+            cmd.Parameters.AddWithValue("$isMissing", item.IsMissing ? 1 : 0);
+            cmd.ExecuteNonQuery();
+        }
+
+        public int GetMaxOrderIndex(string folderId)
+        {
+            using var connection = new SqliteConnection(_connectionString);
+            connection.Open();
+
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "SELECT COALESCE(MAX(OrderIndex), -1) FROM Items WHERE FolderId = $folderId";
+            cmd.Parameters.AddWithValue("$folderId", folderId);
+            var result = cmd.ExecuteScalar();
+            return Convert.ToInt32(result);
+        }
+
+        public void UpdateItemOrder(string itemId, int newOrderIndex)
+        {
+            using var connection = new SqliteConnection(_connectionString);
+            connection.Open();
+
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "UPDATE Items SET OrderIndex = $orderIndex WHERE Id = $id";
+            cmd.Parameters.AddWithValue("$orderIndex", newOrderIndex);
+            cmd.Parameters.AddWithValue("$id", itemId);
+            cmd.ExecuteNonQuery();
+        }
+
+        public void MoveItemToFolder(string itemId, string targetFolderId, int newOrderIndex)
+        {
+            using var connection = new SqliteConnection(_connectionString);
+            connection.Open();
+
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "UPDATE Items SET FolderId = $folderId, OrderIndex = $orderIndex WHERE Id = $id";
+            cmd.Parameters.AddWithValue("$folderId", targetFolderId);
+            cmd.Parameters.AddWithValue("$orderIndex", newOrderIndex);
+            cmd.Parameters.AddWithValue("$id", itemId);
+            cmd.ExecuteNonQuery();
+        }
+
+        public void DeleteItem(string itemId)
+        {
+            using var connection = new SqliteConnection(_connectionString);
+            connection.Open();
+
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "DELETE FROM Items WHERE Id = $id";
+            cmd.Parameters.AddWithValue("$id", itemId);
+            cmd.ExecuteNonQuery();
+        }
+
+        public void CreateOperation(OperationModel op)
+        {
+            using var connection = new SqliteConnection(_connectionString);
+            connection.Open();
+
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = @"
+                INSERT INTO Operations (Id, Type, SourcePath, TempPath, DestinationPath, Status, CreatedAt, ErrorMessage)
+                VALUES ($id, $type, $src, $temp, $dest, $status, $created, $err);
+            ";
+            cmd.Parameters.AddWithValue("$id", op.Id);
+            cmd.Parameters.AddWithValue("$type", op.Type);
+            cmd.Parameters.AddWithValue("$src", (object?)op.SourcePath ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$temp", (object?)op.TempPath ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$dest", (object?)op.DestinationPath ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$status", op.Status.ToString());
+            cmd.Parameters.AddWithValue("$created", op.CreatedAt.ToString("o"));
+            cmd.Parameters.AddWithValue("$err", (object?)op.ErrorMessage ?? DBNull.Value);
+            cmd.ExecuteNonQuery();
+        }
+
+        public void UpdateOperationStatus(string opId, OperationStatus status, string? error = null)
+        {
+            using var connection = new SqliteConnection(_connectionString);
+            connection.Open();
+
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "UPDATE Operations SET Status = $status, ErrorMessage = $err WHERE Id = $id";
+            cmd.Parameters.AddWithValue("$status", status.ToString());
+            cmd.Parameters.AddWithValue("$err", (object?)error ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$id", opId);
+            cmd.ExecuteNonQuery();
+        }
+
+        public List<OperationModel> GetPendingOperations()
+        {
+            var list = new List<OperationModel>();
+            using var connection = new SqliteConnection(_connectionString);
+            connection.Open();
+
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "SELECT Id, Type, SourcePath, TempPath, DestinationPath, Status, CreatedAt, ErrorMessage FROM Operations WHERE Status IN ('Pending', 'InProgress')";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                list.Add(new OperationModel
+                {
+                    Id = reader.GetString(0),
+                    Type = reader.GetString(1),
+                    SourcePath = reader.IsDBNull(2) ? null : reader.GetString(2),
+                    TempPath = reader.IsDBNull(3) ? null : reader.GetString(3),
+                    DestinationPath = reader.IsDBNull(4) ? null : reader.GetString(4),
+                    Status = Enum.TryParse<OperationStatus>(reader.GetString(5), out var st) ? st : OperationStatus.Pending,
+                    CreatedAt = DateTime.TryParse(reader.GetString(6), out var dt) ? dt : DateTime.UtcNow,
+                    ErrorMessage = reader.IsDBNull(7) ? null : reader.GetString(7)
+                });
+            }
+            return list;
+        }
     }
 }

@@ -9,6 +9,7 @@ namespace FastFolders.Core.Storage
     {
         public string RootPath { get; private set; }
         public DatabaseManager Database { get; private set; }
+        public SafeStorageService Storage { get; private set; }
 
         public string ObjectsDir => Path.Combine(RootPath, "Objects");
         public string ShortcutsDir => Path.Combine(RootPath, "Shortcuts");
@@ -22,6 +23,7 @@ namespace FastFolders.Core.Storage
         {
             RootPath = rootPath;
             Database = new DatabaseManager(DatabasePath);
+            Storage = new SafeStorageService(this);
         }
 
         public static bool CheckLibraryAvailability(string? libraryPath, out string errorMessage)
@@ -74,6 +76,9 @@ namespace FastFolders.Core.Storage
 
             // Initialize SQLite DB schema
             Database.InitializeSchema();
+
+            // Perform crash recovery if any operations were interrupted
+            Storage.RecoverPendingOperations();
 
             Log("Библиотека FastFolders успешно инициализирована.");
         }

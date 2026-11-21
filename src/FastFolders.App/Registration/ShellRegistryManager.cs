@@ -96,6 +96,12 @@ namespace FastFolders.App.Registration
                     }
                     catch { }
 
+                    // Register DropHandler for drag-and-drop directly onto .ffolder icon
+                    using (var dropKey = progIdKey.CreateSubKey(@"Shellex\DropHandler"))
+                    {
+                        dropKey.SetValue("", "{4F52B20A-685A-4FE4-BA05-4B4DB001FF01}");
+                    }
+
                     // Shell commands
                     using var shellKey = progIdKey.CreateSubKey("shell");
 

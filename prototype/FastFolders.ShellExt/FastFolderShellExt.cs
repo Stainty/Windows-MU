@@ -107,6 +107,12 @@ namespace FastFolders.ShellExt
         #endregion
 
         #region IDropTarget
+        [DllImport("shell32.dll", CharSet = CharSet.Auto)]
+        static extern int DragQueryFile(IntPtr hDrop, int iFile, [Out, MarshalAs(UnmanagedType.LPTStr)] StringBuilder? lpszFile, int cch);
+
+        [DllImport("ole32.dll")]
+        static extern void ReleaseStgMedium(ref STGMEDIUM pmedium);
+
         public int DragEnter(IntPtr pDataObj, uint grfKeyState, POINTL pt, ref uint pdwEffect)
         {
             Log($"IDropTarget.DragEnter at ({pt.x}, {pt.y}), keys=0x{grfKeyState:X}, file='{_filePath}'");
@@ -130,7 +136,77 @@ namespace FastFolders.ShellExt
         {
             Log($"IDropTarget.Drop at ({pt.x}, {pt.y}), keys=0x{grfKeyState:X}, file='{_filePath}'");
             pdwEffect = 1; // DROPEFFECT_COPY
+
+            if (pDataObj != IntPtr.Zero && !string.IsNullOrEmpty(_filePath))
+            {
+                try
+                {
+                    var dataObject = Marshal.GetObjectForIUnknown(pDataObj) as IDataObject;
+                    if (dataObject != null)
+                    {
+                        var fetc = new FORMATETC
+                        {
+                            cfFormat = 15, // CF_HDROP
+                            ptd = IntPtr.Zero,
+                            dwAspect = 1, // DVASPECT_CONTENT
+                            lindex = -1,
+                            tymed = 1 // TYMED_HGLOBAL
+                        };
+
+                        int hr = dataObject.GetData(ref fetc, out var medium);
+                        if (hr == 0 && medium.unionmember != IntPtr.Zero)
+                        {
+                            int count = DragQueryFile(medium.unionmember, -1, null, 0);
+                            var droppedFiles = new System.Collections.Generic.List<string>();
+                            var sb = new StringBuilder(260);
+
+                            for (int i = 0; i < count; i++)
+                            {
+                                sb.Clear();
+                                DragQueryFile(medium.unionmember, i, sb, sb.Capacity);
+                                string f = sb.ToString();
+                                if (!string.IsNullOrEmpty(f)) droppedFiles.Add(f);
+                            }
+
+                            ReleaseStgMedium(ref medium);
+
+                            Log($"IDropTarget.Drop: extracted {droppedFiles.Count} files for container '{_filePath}'");
+
+                            if (droppedFiles.Count > 0)
+                            {
+                                SendImportIpc(_filePath, droppedFiles);
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log($"IDropTarget.Drop error: {ex.Message}");
+                }
+            }
+
             return 0; // S_OK
+        }
+
+        private static void SendImportIpc(string containerPath, System.Collections.Generic.List<string> files)
+        {
+            try
+            {
+                string pipeName = $"FastFolders_Pipe_{Environment.UserName}";
+                using var client = new System.IO.Pipes.NamedPipeClientStream(".", pipeName, System.IO.Pipes.PipeDirection.Out);
+                client.Connect(2000);
+
+                using var writer = new StreamWriter(client) { AutoFlush = true };
+                string payload = $"{containerPath}|{string.Join("|", files)}";
+                string json = $"{{\"Command\":\"IMPORT\",\"Payload\":{System.Text.Json.JsonSerializer.Serialize(payload)}}}";
+                writer.WriteLine(json);
+                client.WaitForPipeDrain();
+                Log($"[IPC] Sent IMPORT command successfully ({files.Count} files)");
+            }
+            catch (Exception ex)
+            {
+                Log($"[IPC] SendImportIpc error: {ex.Message}");
+            }
         }
         #endregion
     }
@@ -191,5 +267,48 @@ namespace FastFolders.ShellExt
         int DragLeave();
         [PreserveSig]
         int Drop(IntPtr pDataObj, uint grfKeyState, POINTL pt, ref uint pdwEffect);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FORMATETC
+    {
+        public short cfFormat;
+        public IntPtr ptd;
+        public int dwAspect;
+        public int lindex;
+        public int tymed;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct STGMEDIUM
+    {
+        public int tymed;
+        public IntPtr unionmember;
+        public IntPtr pUnkForRelease;
+    }
+
+    [ComImport]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [Guid("0000010e-0000-0000-C000-000000000046")]
+    public interface IDataObject
+    {
+        [PreserveSig]
+        int GetData(ref FORMATETC pformatetcIn, out STGMEDIUM pmedium);
+        [PreserveSig]
+        int GetDataHere(ref FORMATETC pformatetc, ref STGMEDIUM pmedium);
+        [PreserveSig]
+        int QueryGetData(ref FORMATETC pformatetc);
+        [PreserveSig]
+        int GetCanonicalFormatEtc(ref FORMATETC pformatectIn, out FORMATETC pformatetcOut);
+        [PreserveSig]
+        int SetData(ref FORMATETC pformatetc, ref STGMEDIUM pmedium, [MarshalAs(UnmanagedType.Bool)] bool fRelease);
+        [PreserveSig]
+        int EnumFormatEtc(int dwDirection, out IntPtr ppenumFormatEtc);
+        [PreserveSig]
+        int DAdvise(ref FORMATETC pformatetc, int advf, IntPtr pAdvSink, out int pdwConnection);
+        [PreserveSig]
+        int DUnadvise(int dwConnection);
+        [PreserveSig]
+        int EnumDAdvise(out IntPtr ppenumAdvise);
     }
 }

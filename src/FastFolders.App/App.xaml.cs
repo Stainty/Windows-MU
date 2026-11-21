@@ -180,6 +180,65 @@ namespace FastFolders.App
             {
                 ToggleFolderStyle(path);
             }
+            else if (command == "IMPORT")
+            {
+                var parts = path.Split('|');
+                if (parts.Length >= 2)
+                {
+                    string containerPath = parts[0].Trim().Trim('"');
+                    var filesToImport = parts.Skip(1).Where(f => !string.IsNullOrWhiteSpace(f)).ToList();
+                    ImportFilesIntoContainer(containerPath, filesToImport);
+                }
+            }
+        }
+
+        private void ImportFilesIntoContainer(string containerPath, List<string> files)
+        {
+            if (_library == null || !File.Exists(containerPath)) return;
+
+            var desc = FolderDescriptor.EnsureInitialized(containerPath);
+            var folder = _library.Database.GetFolderById(desc.FolderId);
+            string folderName = folder?.DisplayName ?? Path.GetFileNameWithoutExtension(containerPath);
+
+            var results = _library.Storage.ImportPaths(desc.FolderId, files, PromptExecutableAction);
+            int successCount = results.Count(r => r.Success);
+
+            if (successCount > 0)
+            {
+                // Update 4-thumbnail dynamic icon
+                var dbItems = _library.Database.GetItemsByFolderId(desc.FolderId);
+                var itemPaths = dbItems?.Select(i => _library.GetItemFullPath(i)).Where(p => !string.IsNullOrEmpty(p)).Take(4).ToList();
+
+                var style = folder?.Style ?? FolderStyle.Custom;
+                string cacheDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "FastFolders", "Cache", "Icons");
+                Directory.CreateDirectory(cacheDir);
+                string icoPath = Path.Combine(cacheDir, $"container_{style.ToString().ToLower()}.ico");
+
+                FastFolders.App.Icons.IconComposer.UpdateContainerIcon(style, icoPath, itemPaths, containerPath);
+
+                _trayManager?.ShowNotification(
+                    $"Импортировано: {successCount} элемент(ов)",
+                    $"Элементы добавлены в FastFolder \"{folderName}\"",
+                    System.Windows.Forms.ToolTipIcon.Info);
+
+                _hoverManager?.RefreshDesktopFolders();
+            }
+        }
+
+        private bool PromptExecutableAction(string exePath)
+        {
+            string fileName = Path.GetFileName(exePath);
+            var result = WpfMessageBox.Show(
+                $"Вы переносите исполняемый файл \"{fileName}\".\n\n" +
+                "Рекомендуется создать ярлык на программу, чтобы сохранить доступ к её файлам и библиотекам.\n\n" +
+                "Создать ярлык в FastFolder (Да) или переместить файл целиком (Нет)?",
+                "Импорт программы",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+
+            return result == MessageBoxResult.Yes;
         }
 
         private void OpenFolderManageWindow(string filePath)
