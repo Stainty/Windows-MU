@@ -145,6 +145,11 @@ namespace FastFolders.App.Views
                 _folder.Style = newStyle;
                 _library.Database.UpdateFolderStyle(_folder.Id, newStyle);
                 _library.Log($"[FolderManageWindow] Стиль оформления для \"{_folder.DisplayName}\" изменен на: {newStyle}");
+
+                string icoPath = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "FastFolders", "Cache", "Icons", "test_preview.ico");
+                FastFolders.App.Icons.IconComposer.UpdateContainerIcon(newStyle, icoPath);
             }
         }
 

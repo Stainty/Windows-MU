@@ -30,7 +30,7 @@ namespace FastFolders.App.Registration
                 {
                     try
                     {
-                        var bmp = IconComposer.CreateFourThumbnailsIcon(null, 256);
+                        var bmp = IconComposer.CreateFourThumbnailsIcon(FastFolders.Core.Models.FolderStyle.Custom, null, 256);
                         IconComposer.SaveMultiResolutionIco(bmp, icoPath);
                     }
                     catch { }
@@ -74,6 +74,14 @@ namespace FastFolders.App.Registration
                             iconKey.SetValue("", "shell32.dll,3");
                         }
                     }
+
+                    // Ensure legacy Shellex\IconHandler is removed so it never blocks DefaultIcon
+                    try
+                    {
+                        using var shellexKey = progIdKey.OpenSubKey("Shellex", true);
+                        shellexKey?.DeleteSubKey("IconHandler", false);
+                    }
+                    catch { }
 
                     // Shell commands
                     using var shellKey = progIdKey.CreateSubKey("shell");

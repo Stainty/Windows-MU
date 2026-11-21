@@ -186,8 +186,11 @@ namespace FastFolders.App
             }
 
             var window = new FolderManageWindow(filePath, _library);
+            window.Topmost = true;
             window.Show();
+            window.Topmost = false;
             window.Activate();
+            window.Focus();
         }
 
         private void ToggleFolderStyle(string filePath)
@@ -205,9 +208,14 @@ namespace FastFolders.App
             var newStyle = _library.Database.ToggleFolderStyle(desc.FolderId);
             string name = Path.GetFileNameWithoutExtension(filePath);
 
+            string icoPath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "FastFolders", "Cache", "Icons", "test_preview.ico");
+            FastFolders.App.Icons.IconComposer.UpdateContainerIcon(newStyle, icoPath);
+
             _trayManager?.ShowNotification(
                 $"Стиль изменен: {name}",
-                $"Оформление переключено на: {(newStyle == FolderStyle.Custom ? "Custom Style" : "Windows Style")}",
+                $"Оформление переключено на: {(newStyle == FolderStyle.Custom ? "Custom Style (Темный)" : "Windows Style (Желтая папка)")}",
                 System.Windows.Forms.ToolTipIcon.Info);
         }
 

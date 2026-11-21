@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -7,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using FastFolders.Core.Models;
 using WpfBrushes = System.Windows.Media.Brushes;
 using WpfColor = System.Windows.Media.Color;
 using WpfImage = System.Windows.Controls.Image;
@@ -19,6 +21,9 @@ namespace FastFolders.App.Icons
     {
         [DllImport("shell32.dll", CharSet = CharSet.Auto)]
         static extern IntPtr SHGetFileInfo(string pszPath, uint dwFileAttributes, ref SHFILEINFO psfi, uint cbFileInfo, uint uFlags);
+
+        [DllImport("shell32.dll")]
+        static extern void SHChangeNotify(int wEventId, int uFlags, IntPtr dwItem1, IntPtr dwItem2);
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
         struct SHFILEINFO
@@ -35,7 +40,7 @@ namespace FastFolders.App.Icons
         [DllImport("user32.dll", SetLastError = true)]
         static extern bool DestroyIcon(IntPtr hIcon);
 
-        public static BitmapSource CreateFourThumbnailsIcon(IList<string>? filePaths = null, int size = 256)
+        public static BitmapSource CreateFourThumbnailsIcon(FolderStyle style = FolderStyle.Custom, IList<string>? filePaths = null, int size = 256)
         {
             filePaths ??= Array.Empty<string>();
 
@@ -46,14 +51,33 @@ namespace FastFolders.App.Icons
                 Background = WpfBrushes.Transparent
             };
 
-            // Folder container background (rounded rectangle with folder accent)
+            // Choose visual styling based on FolderStyle
+            WpfColor bgColor;
+            WpfColor borderColor;
+            WpfColor thumbBgColor;
+
+            if (style == FolderStyle.Windows)
+            {
+                // Classic Windows yellow folder style
+                bgColor = WpfColor.FromArgb(250, 255, 196, 37);      // Windows folder yellow/gold
+                borderColor = WpfColor.FromArgb(255, 218, 142, 12);  // Rich amber folder border
+                thumbBgColor = WpfColor.FromArgb(170, 255, 255, 255);// Semi-transparent white card
+            }
+            else
+            {
+                // Custom modern dark container style
+                bgColor = WpfColor.FromArgb(240, 26, 30, 42);       // Dark sleek acrylic
+                borderColor = WpfColor.FromArgb(230, 0, 140, 255);   // Glowing cyan/blue border
+                thumbBgColor = WpfColor.FromArgb(50, 255, 255, 255); // Frosted dark glass
+            }
+
             var folderBorder = new Border
             {
                 Width = size * 0.92,
                 Height = size * 0.84,
                 CornerRadius = new CornerRadius(size * 0.15),
-                Background = new SolidColorBrush(WpfColor.FromArgb(240, 28, 32, 42)),
-                BorderBrush = new SolidColorBrush(WpfColor.FromArgb(200, 0, 120, 215)),
+                Background = new SolidColorBrush(bgColor),
+                BorderBrush = new SolidColorBrush(borderColor),
                 BorderThickness = new Thickness(size * 0.04),
                 HorizontalAlignment = WpfHorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -72,7 +96,7 @@ namespace FastFolders.App.Icons
                 var thumbBorder = new Border
                 {
                     Margin = new Thickness(size * 0.02),
-                    Background = new SolidColorBrush(WpfColor.FromArgb(45, 255, 255, 255)),
+                    Background = new SolidColorBrush(thumbBgColor),
                     CornerRadius = new CornerRadius(size * 0.05)
                 };
 
@@ -107,6 +131,61 @@ namespace FastFolders.App.Icons
             rtb.Freeze();
 
             return rtb;
+        }
+
+        public static void UpdateContainerIcon(FolderStyle style, string outIcoPath)
+        {
+            try
+            {
+                var bmp = CreateFourThumbnailsIcon(style, null, 256);
+                SaveMultiResolutionIco(bmp, outIcoPath);
+
+                // Notify shell of association and icon update
+                SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0x0000, IntPtr.Zero, IntPtr.Zero);
+
+                // Run ie4uinit to refresh desktop icon cache
+                try
+                {
+                    Process.Start(new ProcessStartInfo("ie4uinit.exe", "-show")
+                    {
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    });
+                }
+                catch { }
+            }
+            catch { }
+        }
+
+        public static System.Drawing.Icon CreateTrayIcon()
+        {
+            // Create a high-contrast 16x16 icon for the system tray
+            using var bmp = new System.Drawing.Bitmap(16, 16);
+            using (var g = System.Drawing.Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.Clear(System.Drawing.Color.Transparent);
+
+                // Folder base
+                using var brush = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(0, 140, 255));
+                using var pen = new System.Drawing.Pen(System.Drawing.Color.White, 1.2f);
+
+                g.FillRectangle(brush, 1, 3, 14, 11);
+                g.DrawRectangle(pen, 1, 3, 14, 11);
+
+                // Folder tab
+                g.FillRectangle(brush, 1, 1, 6, 3);
+                g.DrawRectangle(pen, 1, 1, 6, 3);
+
+                // Inner grid lines (representing 4 thumbnails)
+                using var innerPen = new System.Drawing.Pen(System.Drawing.Color.FromArgb(220, 255, 255, 255), 1.0f);
+                g.DrawLine(innerPen, 8, 5, 8, 12);
+                g.DrawLine(innerPen, 3, 8, 13, 8);
+            }
+
+            IntPtr hIcon = bmp.GetHicon();
+            var icon = System.Drawing.Icon.FromHandle(hIcon);
+            return icon;
         }
 
         private static BitmapSource ResizeBitmap(BitmapSource source, int targetSize)
@@ -163,8 +242,7 @@ namespace FastFolders.App.Icons
             bw.Write((ushort)1); // Type 1 = ICO
             bw.Write((ushort)pngList.Count); // Count of images
 
-            // Calculate header offset
-            // Header is 6 bytes + (16 bytes * count)
+            // Calculate header offset: 6 bytes + (16 bytes * count)
             uint offset = (uint)(6 + (16 * pngList.Count));
 
             // Write ICONDIRENTRY for each

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
+using FastFolders.App.Icons;
 using FastFolders.App.Views;
 using FastFolders.Core.Storage;
 
@@ -21,7 +22,7 @@ namespace FastFolders.App.Tray
             {
                 Text = "FastFolders",
                 Visible = true,
-                Icon = LoadAppIcon()
+                Icon = IconComposer.CreateTrayIcon()
             };
 
             var contextMenu = new ContextMenuStrip();
@@ -32,24 +33,6 @@ namespace FastFolders.App.Tray
 
             _notifyIcon.ContextMenuStrip = contextMenu;
             _notifyIcon.DoubleClick += (s, e) => OpenSettings();
-        }
-
-        private static Icon LoadAppIcon()
-        {
-            try
-            {
-                string cacheIco = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "FastFolders", "Cache", "Icons", "test_preview.ico");
-
-                if (File.Exists(cacheIco))
-                {
-                    return new Icon(cacheIco);
-                }
-            }
-            catch { }
-
-            return SystemIcons.Application;
         }
 
         public void OpenLibrary()
@@ -71,11 +54,18 @@ namespace FastFolders.App.Tray
             {
                 _settingsWindow = new SettingsWindow();
                 _settingsWindow.Closed += (s, e) => _settingsWindow = null;
+                _settingsWindow.Topmost = true;
                 _settingsWindow.Show();
+                _settingsWindow.Topmost = false;
+                _settingsWindow.Activate();
+                _settingsWindow.Focus();
             }
             else
             {
+                _settingsWindow.Topmost = true;
+                _settingsWindow.Topmost = false;
                 _settingsWindow.Activate();
+                _settingsWindow.Focus();
             }
         }
 
