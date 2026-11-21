@@ -207,7 +207,9 @@ namespace FastFolders.App
             {
                 // Update 4-thumbnail dynamic icon
                 var dbItems = _library.Database.GetItemsByFolderId(desc.FolderId);
-                var itemPaths = dbItems?.Select(i => _library.GetItemFullPath(i)).Where(p => !string.IsNullOrEmpty(p)).Take(4).ToList();
+                var itemPaths = dbItems?.Select(i => _library.GetItemFullPath(i))
+                    .Where(p => !string.IsNullOrEmpty(p) && (File.Exists(p) || Directory.Exists(p)))
+                    .Take(4).ToList();
 
                 var style = folder?.Style ?? FolderStyle.Custom;
                 string cacheDir = Path.Combine(
@@ -217,6 +219,8 @@ namespace FastFolders.App
                 string icoPath = Path.Combine(cacheDir, $"container_{style.ToString().ToLower()}.ico");
 
                 FastFolders.App.Icons.IconComposer.UpdateContainerIcon(style, icoPath, itemPaths, containerPath);
+
+                _hoverManager?.RefreshOpenPanel(desc.FolderId);
 
                 _trayManager?.ShowNotification(
                     $"Импортировано: {successCount} элемент(ов)",

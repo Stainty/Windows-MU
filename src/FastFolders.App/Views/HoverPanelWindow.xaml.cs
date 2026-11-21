@@ -300,9 +300,18 @@ namespace FastFolders.App.Views
             var dbItems = _library.Database.GetItemsByFolderId(CurrentFolderId);
             Items.Clear();
 
+            bool prunedAny = false;
             foreach (var item in dbItems)
             {
                 string targetPath = _library.GetItemFullPath(item);
+                if (!File.Exists(targetPath) && !Directory.Exists(targetPath))
+                {
+                    // Clean up orphaned DB entry so dead ghost icons never appear
+                    _library.Database.DeleteItem(item.Id);
+                    prunedAny = true;
+                    continue;
+                }
+
                 Items.Add(new FolderItemViewModel
                 {
                     Id = item.Id,
@@ -314,6 +323,11 @@ namespace FastFolders.App.Views
             }
 
             TxtEmptyHint.Visibility = (Items.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
+
+            if (prunedAny)
+            {
+                FolderContentsChanged?.Invoke(CurrentFolderId);
+            }
         }
 
         private bool PromptExecutableAction(string exePath)
@@ -400,8 +414,17 @@ namespace FastFolders.App.Views
                             _isDragging = true;
                             var data = new System.Windows.DataObject(System.Windows.DataFormats.FileDrop, new string[] { item.TargetPath });
                             data.SetData("FastFolders.Item", item.Id);
-                            System.Windows.DragDrop.DoDragDrop(element, data, System.Windows.DragDropEffects.Copy | System.Windows.DragDropEffects.Move);
+                            var effect = System.Windows.DragDrop.DoDragDrop(element, data, System.Windows.DragDropEffects.Copy | System.Windows.DragDropEffects.Move);
                             _isDragging = false;
+
+                            // If moved out or the physical file no longer exists at target path, remove from DB and panel
+                            if (effect == System.Windows.DragDropEffects.Move || (!File.Exists(item.TargetPath) && !Directory.Exists(item.TargetPath)))
+                            {
+                                _library?.Database.DeleteItem(item.Id);
+                                Items.Remove(item);
+                                TxtEmptyHint.Visibility = (Items.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
+                                FolderContentsChanged?.Invoke(CurrentFolderId);
+                            }
                         }
                     }
                 }

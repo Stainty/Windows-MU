@@ -49,10 +49,69 @@ namespace FastFolders.App.Registration
 
                 string icoPath = File.Exists(customIcoPath) ? customIcoPath : (File.Exists(windowsIcoPath) ? windowsIcoPath : Path.Combine(cacheDir, "test_preview.ico"));
 
+                // Locate and deploy COM DropHandler DLL
+                string appDir = Path.GetDirectoryName(exePath) ?? "";
+                string comHostPath = Path.Combine(appDir, "FastFolders.ShellExt.comhost.dll");
+                if (!File.Exists(comHostPath))
+                {
+                    string releaseDir = Path.GetFullPath(Path.Combine(appDir, @"..\..\..\..\prototype\FastFolders.ShellExt\bin\Release\net8.0-windows"));
+                    if (File.Exists(Path.Combine(releaseDir, "FastFolders.ShellExt.comhost.dll")))
+                    {
+                        try
+                        {
+                            File.Copy(Path.Combine(releaseDir, "FastFolders.ShellExt.comhost.dll"), Path.Combine(appDir, "FastFolders.ShellExt.comhost.dll"), true);
+                            File.Copy(Path.Combine(releaseDir, "FastFolders.ShellExt.dll"), Path.Combine(appDir, "FastFolders.ShellExt.dll"), true);
+                            File.Copy(Path.Combine(releaseDir, "FastFolders.ShellExt.runtimeconfig.json"), Path.Combine(appDir, "FastFolders.ShellExt.runtimeconfig.json"), true);
+                        }
+                        catch { }
+                    }
+                    else
+                    {
+                        string debugDir = Path.GetFullPath(Path.Combine(appDir, @"..\..\..\..\prototype\FastFolders.ShellExt\bin\Debug\net8.0-windows"));
+                        if (File.Exists(Path.Combine(debugDir, "FastFolders.ShellExt.comhost.dll")))
+                        {
+                            try
+                            {
+                                File.Copy(Path.Combine(debugDir, "FastFolders.ShellExt.comhost.dll"), Path.Combine(appDir, "FastFolders.ShellExt.comhost.dll"), true);
+                                File.Copy(Path.Combine(debugDir, "FastFolders.ShellExt.dll"), Path.Combine(appDir, "FastFolders.ShellExt.dll"), true);
+                                File.Copy(Path.Combine(debugDir, "FastFolders.ShellExt.runtimeconfig.json"), Path.Combine(appDir, "FastFolders.ShellExt.runtimeconfig.json"), true);
+                            }
+                            catch { }
+                        }
+                    }
+                }
+
+                if (!File.Exists(comHostPath))
+                {
+                    // If still not in appDir, point to build output
+                    string releasePath = Path.GetFullPath(Path.Combine(appDir, @"..\..\..\..\prototype\FastFolders.ShellExt\bin\Release\net8.0-windows\FastFolders.ShellExt.comhost.dll"));
+                    if (File.Exists(releasePath)) comHostPath = releasePath;
+                }
+
                 using var classesKey = Registry.CurrentUser.OpenSubKey(@"Software\Classes", true);
                 if (classesKey == null) return;
 
-                // 1. .ffolder extension
+                const string dropHandlerClsid = "{4F52B20A-685A-4FE4-BA05-4B4DB001FF01}";
+
+                // 1. Register COM CLSID & InprocServer32
+                if (File.Exists(comHostPath))
+                {
+                    using var clsidKey = classesKey.CreateSubKey($@"CLSID\{dropHandlerClsid}");
+                    clsidKey.SetValue("", "FastFolders Shell Extension");
+                    using var inprocKey = clsidKey.CreateSubKey("InprocServer32");
+                    inprocKey.SetValue("", comHostPath);
+                    inprocKey.SetValue("ThreadingModel", "Apartment");
+
+                    try
+                    {
+                        using var approvedKey = Registry.CurrentUser.CreateSubKey(
+                            @"Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved");
+                        approvedKey?.SetValue(dropHandlerClsid, "FastFolders Drop Handler");
+                    }
+                    catch { }
+                }
+
+                // 2. .ffolder extension
                 using (var extKey = classesKey.CreateSubKey(".ffolder"))
                 {
                     extKey.SetValue("", "FastFolders.Container");
@@ -66,9 +125,13 @@ namespace FastFolders.App.Registration
                         using var extIconKey = extKey.CreateSubKey("DefaultIcon");
                         extIconKey.SetValue("", $"\"{icoPath}\"");
                     }
+
+                    // Register DropHandler directly under .ffolder
+                    using var extDropKey = extKey.CreateSubKey(@"Shellex\DropHandler");
+                    extDropKey.SetValue("", dropHandlerClsid);
                 }
 
-                // 2. FastFolders.Container ProgID
+                // 3. FastFolders.Container ProgID
                 using (var progIdKey = classesKey.CreateSubKey("FastFolders.Container"))
                 {
                     progIdKey.SetValue("", "FastFolder");
@@ -99,7 +162,7 @@ namespace FastFolders.App.Registration
                     // Register DropHandler for drag-and-drop directly onto .ffolder icon
                     using (var dropKey = progIdKey.CreateSubKey(@"Shellex\DropHandler"))
                     {
-                        dropKey.SetValue("", "{4F52B20A-685A-4FE4-BA05-4B4DB001FF01}");
+                        dropKey.SetValue("", dropHandlerClsid);
                     }
 
                     // Shell commands

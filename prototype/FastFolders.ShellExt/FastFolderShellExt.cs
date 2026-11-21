@@ -3,8 +3,6 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
-[assembly: ComVisible(true)]
-
 namespace FastFolders.ShellExt
 {
     [ComVisible(true)]

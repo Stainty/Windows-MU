@@ -195,10 +195,18 @@ namespace FastFolders.App.Hover
 
                 var dbItems = _library.Database.GetItemsByFolderId(desc.FolderId);
                 var viewModels = new List<FolderItemViewModel>();
+                bool prunedAny = false;
 
                 foreach (var item in dbItems)
                 {
                     string targetPath = _library.GetItemFullPath(item);
+                    if (!File.Exists(targetPath) && !Directory.Exists(targetPath))
+                    {
+                        _library.Database.DeleteItem(item.Id);
+                        prunedAny = true;
+                        continue;
+                    }
+
                     viewModels.Add(new FolderItemViewModel
                     {
                         Id = item.Id,
@@ -207,6 +215,11 @@ namespace FastFolders.App.Hover
                         Kind = item.Kind,
                         IconSource = ExtractSystemIcon(targetPath)
                     });
+                }
+
+                if (prunedAny)
+                {
+                    OnPanelFolderContentsChanged(desc.FolderId);
                 }
 
                 _library.Log($"[HoverManager] Открытие hover-панели для '{folderName}' ({iconInfo.FullPath}), элементов: {viewModels.Count}");
@@ -249,6 +262,14 @@ namespace FastFolders.App.Hover
             }
             catch { }
             return null;
+        }
+
+        public void RefreshOpenPanel(string folderId)
+        {
+            if (_isPanelShown && _panel.CurrentFolderId == folderId)
+            {
+                _panel.ReloadFolderItems();
+            }
         }
 
         public void Dispose()
