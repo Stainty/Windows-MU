@@ -292,7 +292,7 @@ namespace FastFolders.App
 
             var dbItems = _library.Database.GetItemsByFolderId(desc.FolderId);
             var itemPaths = dbItems?.Select(i => _library.GetItemFullPath(i)).Where(p => !string.IsNullOrEmpty(p)).Take(4).ToList();
-            FastFolders.App.Icons.IconComposer.UpdateContainerIcon(newStyle, icoPath, itemPaths, filePath);
+            FastFolders.App.Icons.IconComposer.UpdateContainerIcon(newStyle, icoPath, itemPaths, filePath, isStyleChange: true);
 
             _trayManager?.ShowNotification(
                 $"Стиль изменен: {name}",

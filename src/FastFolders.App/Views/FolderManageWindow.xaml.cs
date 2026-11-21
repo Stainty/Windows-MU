@@ -154,7 +154,7 @@ namespace FastFolders.App.Views
 
                 var dbItems = _library.Database.GetItemsByFolderId(_folder.Id);
                 var itemPaths = dbItems?.Select(i => _library.GetItemFullPath(i)).Where(p => !string.IsNullOrEmpty(p)).Take(4).ToList();
-                FastFolders.App.Icons.IconComposer.UpdateContainerIcon(newStyle, icoPath, itemPaths, _filePath);
+                FastFolders.App.Icons.IconComposer.UpdateContainerIcon(newStyle, icoPath, itemPaths, _filePath, isStyleChange: true);
             }
         }
 

@@ -133,47 +133,42 @@ namespace FastFolders.App.Icons
             return rtb;
         }
 
-        public static void UpdateContainerIcon(FolderStyle style, string outIcoPath, IList<string>? filePaths = null, string? containerFilePath = null)
+        public static void UpdateContainerIcon(FolderStyle style, string outIcoPath, IList<string>? filePaths = null, string? containerFilePath = null, bool isStyleChange = false)
         {
             try
             {
                 var bmp = CreateFourThumbnailsIcon(style, filePaths, 256);
                 SaveMultiResolutionIco(bmp, outIcoPath);
 
-                // Update registry DefaultIcon so Explorer recognizes the active style immediately
-                try
+                if (isStyleChange)
                 {
-                    using var classesKey = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes", true);
-                    if (classesKey != null)
+                    // Update registry DefaultIcon so Explorer recognizes the active style immediately
+                    try
                     {
-                        using var extKey = classesKey.CreateSubKey(@".ffolder\DefaultIcon");
-                        extKey?.SetValue("", $"\"{outIcoPath}\"");
-                        using var progIdKey = classesKey.CreateSubKey(@"FastFolders.Container\DefaultIcon");
-                        progIdKey?.SetValue("", $"\"{outIcoPath}\"");
+                        using var classesKey = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes", true);
+                        if (classesKey != null)
+                        {
+                            using var extKey = classesKey.CreateSubKey(@".ffolder\DefaultIcon");
+                            extKey?.SetValue("", $"\"{outIcoPath}\"");
+                            using var progIdKey = classesKey.CreateSubKey(@"FastFolders.Container\DefaultIcon");
+                            progIdKey?.SetValue("", $"\"{outIcoPath}\"");
+                        }
+                    }
+                    catch { }
+
+                    SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0x0000, null, null);
+                    FastFolders.Core.Desktop.DesktopHelper.RedrawDesktop();
+                }
+                else
+                {
+                    // For normal content changes (import / drag out):
+                    // Update ONLY the specific container file without disturbing other desktop icons
+                    if (!string.IsNullOrEmpty(containerFilePath))
+                    {
+                        SHChangeNotify(0x00002000 /* SHCNE_UPDATEITEM */, 0x0005 /* SHCNF_PATHW */, containerFilePath, null);
+                        FastFolders.Core.Desktop.DesktopHelper.RedrawDesktopItem(containerFilePath);
                     }
                 }
-                catch { }
-
-                // Notify shell of container update and association refresh
-                if (!string.IsNullOrEmpty(containerFilePath))
-                {
-                    SHChangeNotify(0x00002000 /* SHCNE_UPDATEITEM */, 0x0005 /* SHCNF_PATHW */, containerFilePath, null);
-                }
-                SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0x0000, null, null);
-
-                // Redraw desktop to invalidate stale icon cache in SysListView32
-                FastFolders.Core.Desktop.DesktopHelper.RedrawDesktop();
-
-                // Run ie4uinit to refresh desktop icon cache
-                try
-                {
-                    Process.Start(new ProcessStartInfo("ie4uinit.exe", "-show")
-                    {
-                        CreateNoWindow = true,
-                        UseShellExecute = false
-                    });
-                }
-                catch { }
             }
             catch { }
         }

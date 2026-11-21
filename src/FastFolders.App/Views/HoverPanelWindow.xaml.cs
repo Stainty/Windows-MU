@@ -21,6 +21,9 @@ using WpfDragDropEffects = System.Windows.DragDropEffects;
 
 namespace FastFolders.App.Views
 {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT { public int x; public int y; }
+
     public class FolderItemViewModel : System.ComponentModel.INotifyPropertyChanged
     {
         public string Id { get; set; } = "";
@@ -57,6 +60,13 @@ namespace FastFolders.App.Views
         private bool _isDragging = false;
         private FolderItemViewModel? _lastAnchorItem;
 
+        private IDropTargetHelper? _dropHelper;
+        private bool _isDragInWindow = false;
+        private IntPtr _windowHwnd = IntPtr.Zero;
+
+        [DllImport("user32.dll")]
+        static extern bool GetCursorPos(out POINT lpPoint);
+
         [DllImport("user32.dll")]
         static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
@@ -68,9 +78,6 @@ namespace FastFolders.App.Views
 
         [DllImport("user32.dll")]
         static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
-
-        [StructLayout(LayoutKind.Sequential)]
-        struct POINT { public int x; public int y; }
 
         [StructLayout(LayoutKind.Sequential)]
         struct MONITORINFO
@@ -109,8 +116,15 @@ namespace FastFolders.App.Views
 
             // Make window non-activating and a tool window so it doesn't steal focus from active applications
             var helper = new WindowInteropHelper(this);
+            _windowHwnd = helper.Handle;
             int exStyle = GetWindowLong(helper.Handle, GWL_EXSTYLE);
             SetWindowLong(helper.Handle, GWL_EXSTYLE, exStyle | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
+
+            try
+            {
+                _dropHelper = (IDropTargetHelper)new DragDropHelper();
+            }
+            catch { }
         }
 
         public void SetFolderData(string folderId, string folderName, FolderStyle style, IList<FolderItemViewModel> items)
@@ -284,6 +298,26 @@ namespace FastFolders.App.Views
             return false;
         }
 
+        private void Panel_DragEnter(object sender, WpfDragEventArgs e)
+        {
+            if (e.Data.GetDataPresent(WpfDataFormats.FileDrop))
+            {
+                e.Effects = WpfDragDropEffects.Copy;
+                e.Handled = true;
+            }
+            else
+            {
+                e.Effects = WpfDragDropEffects.None;
+            }
+
+            if (_dropHelper != null && _windowHwnd != IntPtr.Zero)
+            {
+                GetCursorPos(out POINT pt);
+                _dropHelper.DragEnter(_windowHwnd, e.Data, ref pt, (uint)e.Effects);
+                _isDragInWindow = true;
+            }
+        }
+
         private void Panel_DragOver(object sender, WpfDragEventArgs e)
         {
             if (e.Data.GetDataPresent(WpfDataFormats.FileDrop))
@@ -295,10 +329,45 @@ namespace FastFolders.App.Views
             {
                 e.Effects = WpfDragDropEffects.None;
             }
+
+            if (_dropHelper != null)
+            {
+                GetCursorPos(out POINT pt);
+                if (!_isDragInWindow && _windowHwnd != IntPtr.Zero)
+                {
+                    _dropHelper.DragEnter(_windowHwnd, e.Data, ref pt, (uint)e.Effects);
+                    _isDragInWindow = true;
+                }
+                else
+                {
+                    _dropHelper.DragOver(ref pt, (uint)e.Effects);
+                }
+            }
+        }
+
+        private void Panel_DragLeave(object sender, WpfDragEventArgs e)
+        {
+            if (_dropHelper != null && _isDragInWindow)
+            {
+                GetCursorPos(out POINT pt);
+                if (pt.x < this.Left || pt.x > this.Left + this.ActualWidth ||
+                    pt.y < this.Top || pt.y > this.Top + this.ActualHeight)
+                {
+                    _dropHelper.DragLeave();
+                    _isDragInWindow = false;
+                }
+            }
         }
 
         private void Panel_Drop(object sender, WpfDragEventArgs e)
         {
+            if (_dropHelper != null && _isDragInWindow)
+            {
+                GetCursorPos(out POINT pt);
+                _dropHelper.Drop(e.Data, ref pt, (uint)e.Effects);
+                _isDragInWindow = false;
+            }
+
             if (_library == null || string.IsNullOrEmpty(CurrentFolderId)) return;
 
             if (e.Data.GetDataPresent(WpfDataFormats.FileDrop))
@@ -323,8 +392,7 @@ namespace FastFolders.App.Views
             }
             else if (e.Data.GetDataPresent(WpfDataFormats.FileDrop))
             {
-                e.Effects = WpfDragDropEffects.Copy;
-                e.Handled = true;
+                Panel_DragOver(sender, e);
             }
         }
 
@@ -790,5 +858,41 @@ namespace FastFolders.App.Views
                 }
             }
         }
+    }
+
+    [ComImport]
+    [Guid("4657278B-411B-11D2-839A-00C04FD918D0")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IDropTargetHelper
+    {
+        [PreserveSig]
+        int DragEnter(
+            IntPtr hwndTarget,
+            [MarshalAs(UnmanagedType.Interface)] object pDataObject,
+            ref POINT ppt,
+            uint dwEffect);
+
+        [PreserveSig]
+        int DragOver(
+            ref POINT ppt,
+            uint dwEffect);
+
+        [PreserveSig]
+        int DragLeave();
+
+        [PreserveSig]
+        int Drop(
+            [MarshalAs(UnmanagedType.Interface)] object pDataObject,
+            ref POINT ppt,
+            uint dwEffect);
+
+        [PreserveSig]
+        int Show([MarshalAs(UnmanagedType.Bool)] bool fShow);
+    }
+
+    [ComImport]
+    [Guid("4657278A-411B-11D2-839A-00C04FD918D0")]
+    public class DragDropHelper
+    {
     }
 }

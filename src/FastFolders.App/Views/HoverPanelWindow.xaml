@@ -13,7 +13,9 @@
         KeyDown="Window_KeyDown"
         PreviewMouseLeftButtonDown="Panel_PreviewMouseLeftButtonDown"
         AllowDrop="True"
+        DragEnter="Panel_DragEnter"
         DragOver="Panel_DragOver"
+        DragLeave="Panel_DragLeave"
         Drop="Panel_Drop">
 
     <Window.Resources>

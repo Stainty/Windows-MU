@@ -75,6 +75,9 @@ namespace FastFolders.Core.Desktop
         static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
 
         [DllImport("user32.dll")]
+        static extern bool ScreenToClient(IntPtr hWnd, ref POINT lpPoint);
+
+        [DllImport("user32.dll")]
         static extern bool IsWindow(IntPtr hWnd);
 
         [DllImport("user32.dll")]
@@ -85,6 +88,9 @@ namespace FastFolders.Core.Desktop
 
         [DllImport("user32.dll")]
         public static extern bool InvalidateRect(IntPtr hWnd, IntPtr lpRect, bool bErase);
+
+        [DllImport("user32.dll")]
+        static extern bool InvalidateRect(IntPtr hWnd, ref RECT lpRect, bool bErase);
 
         [DllImport("user32.dll")]
         public static extern bool UpdateWindow(IntPtr hWnd);
@@ -437,8 +443,40 @@ namespace FastFolders.Core.Desktop
                 IntPtr hDesktop = FindDesktopListView();
                 if (hDesktop != IntPtr.Zero)
                 {
-                    InvalidateRect(hDesktop, IntPtr.Zero, true);
+                    InvalidateRect(hDesktop, IntPtr.Zero, false);
                     UpdateWindow(hDesktop);
+                }
+            }
+            catch { }
+        }
+
+        public static void RedrawDesktopItem(string containerPath)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(containerPath)) return;
+
+                IntPtr hDesktop = FindDesktopListView();
+                if (hDesktop == IntPtr.Zero) return;
+
+                var items = GetFastFoldersOnDesktop();
+                foreach (var match in items)
+                {
+                    if (string.Equals(match.FullPath, containerPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        POINT pt = new POINT { x = match.ScreenLeft, y = match.ScreenTop };
+                        ScreenToClient(hDesktop, ref pt);
+                        RECT rc = new RECT
+                        {
+                            left = pt.x - 4,
+                            top = pt.y - 4,
+                            right = pt.x + match.Width + 8,
+                            bottom = pt.y + match.Height + 8
+                        };
+                        InvalidateRect(hDesktop, ref rc, false);
+                        UpdateWindow(hDesktop);
+                        break;
+                    }
                 }
             }
             catch { }
