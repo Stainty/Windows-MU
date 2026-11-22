@@ -144,16 +144,20 @@ namespace FastFolders.ShellExt
         [DllImport("ole32.dll")]
         static extern void ReleaseStgMedium(ref STGMEDIUM pmedium);
 
+        private const uint MK_CONTROL = 0x0008;
+
         public int DragEnter(IntPtr pDataObj, uint grfKeyState, POINTL pt, ref uint pdwEffect)
         {
             Log($"IDropTarget.DragEnter at ({pt.x}, {pt.y}), keys=0x{grfKeyState:X}, file='{_filePath}'");
-            pdwEffect = 1; // DROPEFFECT_COPY
+            bool isCopy = (grfKeyState & MK_CONTROL) != 0;
+            pdwEffect = isCopy ? 1u /* DROPEFFECT_COPY */ : 2u /* DROPEFFECT_MOVE */;
             return 0; // S_OK
         }
 
         public int DragOver(uint grfKeyState, POINTL pt, ref uint pdwEffect)
         {
-            pdwEffect = 1; // DROPEFFECT_COPY
+            bool isCopy = (grfKeyState & MK_CONTROL) != 0;
+            pdwEffect = isCopy ? 1u /* DROPEFFECT_COPY */ : 2u /* DROPEFFECT_MOVE */;
             return 0; // S_OK
         }
 
@@ -166,7 +170,8 @@ namespace FastFolders.ShellExt
         public int Drop(IntPtr pDataObj, uint grfKeyState, POINTL pt, ref uint pdwEffect)
         {
             Log($"IDropTarget.Drop at ({pt.x}, {pt.y}), keys=0x{grfKeyState:X}, file='{_filePath}'");
-            pdwEffect = 1; // DROPEFFECT_COPY
+            bool isCopy = (grfKeyState & MK_CONTROL) != 0;
+            pdwEffect = isCopy ? 1u /* DROPEFFECT_COPY */ : 2u /* DROPEFFECT_MOVE */;
 
             if (pDataObj != IntPtr.Zero && !string.IsNullOrEmpty(_filePath))
             {

@@ -302,7 +302,8 @@ namespace FastFolders.App.Views
         {
             if (e.Data.GetDataPresent(WpfDataFormats.FileDrop))
             {
-                e.Effects = WpfDragDropEffects.Copy;
+                bool isCopy = (e.KeyStates & DragDropKeyStates.ControlKey) == DragDropKeyStates.ControlKey;
+                e.Effects = isCopy ? WpfDragDropEffects.Copy : WpfDragDropEffects.Move;
                 e.Handled = true;
             }
             else
@@ -322,7 +323,8 @@ namespace FastFolders.App.Views
         {
             if (e.Data.GetDataPresent(WpfDataFormats.FileDrop))
             {
-                e.Effects = WpfDragDropEffects.Copy;
+                bool isCopy = (e.KeyStates & DragDropKeyStates.ControlKey) == DragDropKeyStates.ControlKey;
+                e.Effects = isCopy ? WpfDragDropEffects.Copy : WpfDragDropEffects.Move;
                 e.Handled = true;
             }
             else
@@ -361,6 +363,9 @@ namespace FastFolders.App.Views
 
         private void Panel_Drop(object sender, WpfDragEventArgs e)
         {
+            bool isCopy = (e.KeyStates & DragDropKeyStates.ControlKey) == DragDropKeyStates.ControlKey;
+            e.Effects = isCopy ? WpfDragDropEffects.Copy : WpfDragDropEffects.Move;
+
             if (_dropHelper != null && _isDragInWindow)
             {
                 GetCursorPos(out POINT pt);

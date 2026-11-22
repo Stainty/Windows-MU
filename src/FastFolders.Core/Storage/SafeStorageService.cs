@@ -49,6 +49,48 @@ namespace FastFolders.Core.Storage
             void SetPath([MarshalAs(UnmanagedType.LPWStr)] string pszFile);
         }
 
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern void SHChangeNotify(int wEventId, uint uFlags, string pszPath1, string? pszPath2);
+
+        private const int SHCNE_DELETE = 0x00000002;
+        private const int SHCNE_RMDIR = 0x00000010;
+        private const int SHCNE_UPDATEDIR = 0x00001000;
+        private const uint SHCNF_PATHW = 0x0005;
+
+        private static void NotifyShellDeleted(string path, bool isDir = false)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(path)) return;
+                int eventId = isDir ? SHCNE_RMDIR : SHCNE_DELETE;
+                SHChangeNotify(eventId, SHCNF_PATHW, path, null);
+                string? parent = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(parent))
+                {
+                    SHChangeNotify(SHCNE_UPDATEDIR, SHCNF_PATHW, parent, null);
+                }
+            }
+            catch { }
+        }
+
+        private static bool SafeDeleteSourceFile(string path)
+        {
+            for (int i = 0; i < 5; i++)
+            {
+                try
+                {
+                    if (!File.Exists(path)) return true;
+                    File.Delete(path);
+                    return true;
+                }
+                catch
+                {
+                    System.Threading.Thread.Sleep(50 * (i + 1));
+                }
+            }
+            return !File.Exists(path);
+        }
+
         public SafeStorageService(LibraryManager library)
         {
             _library = library;
@@ -273,14 +315,12 @@ namespace FastFolders.Core.Storage
                 _library.Database.UpdateOperationStatus(op.Id, OperationStatus.Completed);
 
                 // Safe move: delete original .lnk file now that library record is committed
-                try
+                bool deleted = SafeDeleteSourceFile(sourcePath);
+                if (!deleted)
                 {
-                    File.Delete(sourcePath);
+                    _library.Log($"[Import] Не удалось удалить исходный ярлык '{sourcePath}'");
                 }
-                catch (Exception ex)
-                {
-                    _library.Log($"[Import] Не удалось удалить исходный ярлык '{sourcePath}': {ex.Message}");
-                }
+                NotifyShellDeleted(sourcePath, isDir: false);
 
                 _library.Log($"[Import] Ярлык успешно импортирован: '{displayName}' -> {relPath}");
 
@@ -354,14 +394,12 @@ namespace FastFolders.Core.Storage
                 _library.Database.UpdateOperationStatus(op.Id, OperationStatus.Completed);
 
                 // Safe move: delete original file now that it is secured in the library and database
-                try
+                bool deleted = SafeDeleteSourceFile(sourcePath);
+                if (!deleted)
                 {
-                    File.Delete(sourcePath);
+                    _library.Log($"[Import] Не удалось удалить оригинал '{sourcePath}'");
                 }
-                catch (Exception ex)
-                {
-                    _library.Log($"[Import] Не удалось удалить оригинал '{sourcePath}': {ex.Message}");
-                }
+                NotifyShellDeleted(sourcePath, isDir: false);
 
                 _library.Log($"[Import] Файл успешно импортирован: '{displayName}' -> {relPath}");
 
@@ -420,6 +458,7 @@ namespace FastFolders.Core.Storage
                     {
                         Directory.Move(sourcePath, destFullPath);
                         movedDirectly = true;
+                        NotifyShellDeleted(sourcePath, isDir: true);
                     }
                     catch (Exception exMove)
                     {
@@ -454,6 +493,7 @@ namespace FastFolders.Core.Storage
                     {
                         _library.Log($"[Import] Не удалось удалить исходную папку '{sourcePath}' после нескольких попыток");
                     }
+                    NotifyShellDeleted(sourcePath, isDir: true);
                 }
 
                 _library.Log($"[Import] Папка успешно импортирована: '{displayName}' -> {relPath}");
