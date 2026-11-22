@@ -58,6 +58,7 @@ namespace FastFolders.App.Views
 
         private WpfPoint _dragStartPoint;
         private bool _isDragging = false;
+        private bool _internalDropHandled = false;
         private FolderItemViewModel? _lastAnchorItem;
 
         private IDropTargetHelper? _dropHelper;
@@ -300,6 +301,16 @@ namespace FastFolders.App.Views
 
         private void Panel_DragEnter(object sender, WpfDragEventArgs e)
         {
+            bool isInternal = e.Data.GetDataPresent("FastFolders.SourceFolderId") &&
+                string.Equals(e.Data.GetData("FastFolders.SourceFolderId") as string, CurrentFolderId, StringComparison.OrdinalIgnoreCase);
+
+            if (isInternal)
+            {
+                e.Effects = WpfDragDropEffects.Move;
+                e.Handled = true;
+                return;
+            }
+
             if (e.Data.GetDataPresent(WpfDataFormats.FileDrop))
             {
                 bool isCopy = (e.KeyStates & DragDropKeyStates.ControlKey) == DragDropKeyStates.ControlKey;
@@ -321,6 +332,16 @@ namespace FastFolders.App.Views
 
         private void Panel_DragOver(object sender, WpfDragEventArgs e)
         {
+            bool isInternal = e.Data.GetDataPresent("FastFolders.SourceFolderId") &&
+                string.Equals(e.Data.GetData("FastFolders.SourceFolderId") as string, CurrentFolderId, StringComparison.OrdinalIgnoreCase);
+
+            if (isInternal)
+            {
+                e.Effects = WpfDragDropEffects.Move;
+                e.Handled = true;
+                return;
+            }
+
             if (e.Data.GetDataPresent(WpfDataFormats.FileDrop))
             {
                 bool isCopy = (e.KeyStates & DragDropKeyStates.ControlKey) == DragDropKeyStates.ControlKey;
@@ -363,6 +384,58 @@ namespace FastFolders.App.Views
 
         private void Panel_Drop(object sender, WpfDragEventArgs e)
         {
+            if (_library == null || string.IsNullOrEmpty(CurrentFolderId)) return;
+
+            bool isInternal = e.Data.GetDataPresent("FastFolders.SourceFolderId") &&
+                string.Equals(e.Data.GetData("FastFolders.SourceFolderId") as string, CurrentFolderId, StringComparison.OrdinalIgnoreCase);
+
+            if (isInternal)
+            {
+                _internalDropHandled = true;
+                e.Effects = WpfDragDropEffects.Move;
+                e.Handled = true;
+
+                string[]? itemIds = null;
+                if (e.Data.GetDataPresent("FastFolders.Items"))
+                {
+                    itemIds = e.Data.GetData("FastFolders.Items") as string[];
+                }
+                else if (e.Data.GetDataPresent("FastFolders.Item"))
+                {
+                    string? singleId = e.Data.GetData("FastFolders.Item") as string;
+                    if (!string.IsNullOrEmpty(singleId)) itemIds = new[] { singleId };
+                }
+
+                if (itemIds != null && itemIds.Length > 0)
+                {
+                    bool reordered = false;
+                    foreach (var id in itemIds)
+                    {
+                        var item = Items.FirstOrDefault(i => i.Id == id);
+                        if (item != null)
+                        {
+                            int oldIndex = Items.IndexOf(item);
+                            int lastIndex = Items.Count - 1;
+                            if (oldIndex >= 0 && oldIndex != lastIndex)
+                            {
+                                Items.Move(oldIndex, lastIndex);
+                                reordered = true;
+                            }
+                        }
+                    }
+
+                    if (reordered)
+                    {
+                        for (int i = 0; i < Items.Count; i++)
+                        {
+                            _library.Database.UpdateItemOrder(Items[i].Id, i);
+                        }
+                        FolderContentsChanged?.Invoke(CurrentFolderId);
+                    }
+                }
+                return;
+            }
+
             bool isCopy = (e.KeyStates & DragDropKeyStates.ControlKey) == DragDropKeyStates.ControlKey;
             e.Effects = isCopy ? WpfDragDropEffects.Copy : WpfDragDropEffects.Move;
 
@@ -372,8 +445,6 @@ namespace FastFolders.App.Views
                 _dropHelper.Drop(e.Data, ref pt, (uint)e.Effects);
                 _isDragInWindow = false;
             }
-
-            if (_library == null || string.IsNullOrEmpty(CurrentFolderId)) return;
 
             if (e.Data.GetDataPresent(WpfDataFormats.FileDrop))
             {
@@ -390,7 +461,12 @@ namespace FastFolders.App.Views
 
         private void Item_DragOver(object sender, WpfDragEventArgs e)
         {
-            if (e.Data.GetDataPresent("FastFolders.Item"))
+            bool isInternal = (e.Data.GetDataPresent("FastFolders.SourceFolderId") &&
+                string.Equals(e.Data.GetData("FastFolders.SourceFolderId") as string, CurrentFolderId, StringComparison.OrdinalIgnoreCase)) ||
+                e.Data.GetDataPresent("FastFolders.Item") ||
+                e.Data.GetDataPresent("FastFolders.Items");
+
+            if (isInternal)
             {
                 e.Effects = WpfDragDropEffects.Move;
                 e.Handled = true;
@@ -405,30 +481,62 @@ namespace FastFolders.App.Views
         {
             if (_library == null || string.IsNullOrEmpty(CurrentFolderId)) return;
 
-            if (e.Data.GetDataPresent("FastFolders.Item") &&
+            bool isInternal = (e.Data.GetDataPresent("FastFolders.SourceFolderId") &&
+                string.Equals(e.Data.GetData("FastFolders.SourceFolderId") as string, CurrentFolderId, StringComparison.OrdinalIgnoreCase)) ||
+                e.Data.GetDataPresent("FastFolders.Item") ||
+                e.Data.GetDataPresent("FastFolders.Items");
+
+            if (isInternal &&
                 sender is FrameworkElement targetEl &&
                 targetEl.DataContext is FolderItemViewModel targetItem)
             {
-                string sourceId = (string)e.Data.GetData("FastFolders.Item");
-                if (sourceId != targetItem.Id)
+                string[]? itemIds = null;
+                if (e.Data.GetDataPresent("FastFolders.Items"))
                 {
-                    var sourceItem = Items.FirstOrDefault(i => i.Id == sourceId);
-                    if (sourceItem != null)
+                    itemIds = e.Data.GetData("FastFolders.Items") as string[];
+                }
+                else if (e.Data.GetDataPresent("FastFolders.Item"))
+                {
+                    string? singleId = e.Data.GetData("FastFolders.Item") as string;
+                    if (!string.IsNullOrEmpty(singleId)) itemIds = new[] { singleId };
+                }
+
+                if (itemIds != null && itemIds.Length > 0)
+                {
+                    _internalDropHandled = true;
+                    e.Effects = WpfDragDropEffects.Move;
+                    e.Handled = true;
+
+                    // If dropped onto itself, do nothing
+                    if (itemIds.Length == 1 && itemIds[0] == targetItem.Id)
                     {
-                        int oldIndex = Items.IndexOf(sourceItem);
-                        int newIndex = Items.IndexOf(targetItem);
-                        if (oldIndex >= 0 && newIndex >= 0)
-                        {
-                            Items.Move(oldIndex, newIndex);
-                            for (int i = 0; i < Items.Count; i++)
-                            {
-                                _library.Database.UpdateItemOrder(Items[i].Id, i);
-                            }
-                            FolderContentsChanged?.Invoke(CurrentFolderId);
-                            e.Handled = true;
-                            return;
-                        }
+                        return;
                     }
+
+                    int targetIndex = Items.IndexOf(targetItem);
+                    if (targetIndex >= 0)
+                    {
+                        var itemsToMove = itemIds.Select(id => Items.FirstOrDefault(i => i.Id == id))
+                                                .Where(it => it != null && it != targetItem)
+                                                .ToList();
+
+                        foreach (var moveItem in itemsToMove)
+                        {
+                            int oldIndex = Items.IndexOf(moveItem!);
+                            if (oldIndex >= 0)
+                            {
+                                targetIndex = Items.IndexOf(targetItem);
+                                Items.Move(oldIndex, targetIndex);
+                            }
+                        }
+
+                        for (int i = 0; i < Items.Count; i++)
+                        {
+                            _library.Database.UpdateItemOrder(Items[i].Id, i);
+                        }
+                        FolderContentsChanged?.Invoke(CurrentFolderId);
+                    }
+                    return;
                 }
             }
 
@@ -455,10 +563,27 @@ namespace FastFolders.App.Views
                     continue;
                 }
 
+                // Clean up any spurious "(2)" from prior internal drag duplicate re-imports
+                string displayName = item.DisplayName;
+                if (displayName.EndsWith(" (2)", StringComparison.OrdinalIgnoreCase))
+                {
+                    string baseName = displayName.Substring(0, displayName.Length - 4);
+                    string fileBaseName = Path.GetFileNameWithoutExtension(targetPath);
+                    if (string.Equals(baseName, fileBaseName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        bool conflict = dbItems.Any(other => other.Id != item.Id && string.Equals(other.DisplayName, baseName, StringComparison.OrdinalIgnoreCase));
+                        if (!conflict)
+                        {
+                            displayName = baseName;
+                            _library.Database.UpdateItemDisplayName(item.Id, baseName);
+                        }
+                    }
+                }
+
                 Items.Add(new FolderItemViewModel
                 {
                     Id = item.Id,
-                    DisplayName = item.DisplayName,
+                    DisplayName = displayName,
                     TargetPath = targetPath,
                     Kind = item.Kind,
                     IconSource = ExtractSystemIcon(targetPath)
@@ -605,13 +730,21 @@ namespace FastFolders.App.Views
                             _isDragging = true;
                             var data = new System.Windows.DataObject(System.Windows.DataFormats.FileDrop, validPaths);
                             data.SetData("FastFolders.Items", selectedItems.Select(i => i.Id).ToArray());
+                            data.SetData("FastFolders.SourceFolderId", CurrentFolderId);
                             if (selectedItems.Count == 1)
                             {
                                 data.SetData("FastFolders.Item", selectedItems[0].Id);
                             }
 
+                            _internalDropHandled = false;
                             var effect = System.Windows.DragDrop.DoDragDrop(element, data, System.Windows.DragDropEffects.Copy | System.Windows.DragDropEffects.Move);
                             _isDragging = false;
+
+                            if (_internalDropHandled)
+                            {
+                                _internalDropHandled = false;
+                                return;
+                            }
 
                             // If moved out or physical path no longer exists, prune from DB and panel
                             bool anyRemoved = false;

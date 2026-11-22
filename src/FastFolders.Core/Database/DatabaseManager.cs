@@ -295,6 +295,18 @@ namespace FastFolders.Core.Database
             cmd.ExecuteNonQuery();
         }
 
+        public void UpdateItemDisplayName(string itemId, string displayName)
+        {
+            using var connection = new SqliteConnection(_connectionString);
+            connection.Open();
+
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "UPDATE Items SET DisplayName = $displayName WHERE Id = $id";
+            cmd.Parameters.AddWithValue("$displayName", displayName);
+            cmd.Parameters.AddWithValue("$id", itemId);
+            cmd.ExecuteNonQuery();
+        }
+
         public void MoveItemToFolder(string itemId, string targetFolderId, int newOrderIndex)
         {
             using var connection = new SqliteConnection(_connectionString);
