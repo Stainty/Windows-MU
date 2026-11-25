@@ -7,9 +7,10 @@ namespace FastFolders.ShellExt
 {
     [ComVisible(true)]
     [Guid("4F52B20A-685A-4FE4-BA05-4B4DB001FF01")]
-    public class FastFolderShellExt : IInitializeWithFile, IInitializeWithItem, IPersistFile, IExtractIconW, IDropTarget
+    public class FastFolderShellExt : IInitializeWithFile, IInitializeWithItem, IInitializeWithStream, IPersistFile, IExtractIconW, IThumbnailProvider, IDropTarget
     {
         private string? _filePath;
+        private string? _folderId;
         private static readonly string LogPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "FastFolders", "Logs", "shellext.log");
@@ -63,6 +64,39 @@ namespace FastFolders.ShellExt
         }
         #endregion
 
+        #region IInitializeWithStream
+        public void Initialize(System.Runtime.InteropServices.ComTypes.IStream pstream, uint grfMode)
+        {
+            try
+            {
+                if (pstream != null)
+                {
+                    byte[] buffer = new byte[4096];
+                    IntPtr pcbRead = Marshal.AllocHGlobal(sizeof(int));
+                    try
+                    {
+                        pstream.Read(buffer, buffer.Length, pcbRead);
+                        int bytesRead = Marshal.ReadInt32(pcbRead);
+                        if (bytesRead > 0)
+                        {
+                            string text = Encoding.UTF8.GetString(buffer, 0, bytesRead);
+                            _folderId = ParseFolderId(text);
+                            Log($"IInitializeWithStream.Initialize: read {bytesRead} bytes, folderId='{_folderId}'");
+                        }
+                    }
+                    finally
+                    {
+                        Marshal.FreeHGlobal(pcbRead);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"IInitializeWithStream.Initialize error: {ex.Message}");
+            }
+        }
+        #endregion
+
         #region IPersistFile
         public void GetClassID(out Guid pClassID)
         {
@@ -90,15 +124,31 @@ namespace FastFolders.ShellExt
         const uint GIL_DONTCACHE = 0x0010;
         const uint GIL_PERINSTANCE = 0x0001;
 
-        public int GetIconLocation(
-            uint uFlags,
-            [Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszIconFile,
-            int cchMax,
-            out int piIndex,
-            out uint pwFlags)
+        private static string? ParseFolderId(string text)
         {
-            Log($"IExtractIconW.GetIconLocation: flags=0x{uFlags:X}, file='{_filePath}'");
+            if (string.IsNullOrEmpty(text)) return null;
+            int idx = text.IndexOf("\"folderId\"", StringComparison.OrdinalIgnoreCase);
+            if (idx >= 0)
+            {
+                int colon = text.IndexOf(':', idx);
+                if (colon >= 0)
+                {
+                    int q1 = text.IndexOf('"', colon);
+                    if (q1 >= 0)
+                    {
+                        int q2 = text.IndexOf('"', q1 + 1);
+                        if (q2 > q1)
+                        {
+                            return text.Substring(q1 + 1, q2 - q1 - 1).Trim();
+                        }
+                    }
+                }
+            }
+            return null;
+        }
 
+        private string ResolveIconPath()
+        {
             string cacheDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "FastFolders", "Cache", "Icons");
@@ -109,33 +159,16 @@ namespace FastFolders.ShellExt
                 fallbackIcon = Path.Combine(cacheDir, "container_custom.ico");
             }
 
-            string? folderId = null;
-            if (!string.IsNullOrEmpty(_filePath) && File.Exists(_filePath))
+            string? folderId = _folderId;
+            if (string.IsNullOrEmpty(folderId) && !string.IsNullOrEmpty(_filePath) && File.Exists(_filePath))
             {
                 try
                 {
-                    string text = File.ReadAllText(_filePath);
-                    int idx = text.IndexOf("\"folderId\"", StringComparison.OrdinalIgnoreCase);
-                    if (idx >= 0)
-                    {
-                        int colon = text.IndexOf(':', idx);
-                        if (colon >= 0)
-                        {
-                            int q1 = text.IndexOf('"', colon);
-                            if (q1 >= 0)
-                            {
-                                int q2 = text.IndexOf('"', q1 + 1);
-                                if (q2 > q1)
-                                {
-                                    folderId = text.Substring(q1 + 1, q2 - q1 - 1).Trim();
-                                }
-                            }
-                        }
-                    }
+                    folderId = ParseFolderId(File.ReadAllText(_filePath));
                 }
                 catch (Exception ex)
                 {
-                    Log($"GetIconLocation read error for '{_filePath}': {ex.Message}");
+                    Log($"ResolveIconPath read error for '{_filePath}': {ex.Message}");
                 }
             }
 
@@ -144,22 +177,30 @@ namespace FastFolders.ShellExt
                 string folderIcon = Path.Combine(cacheDir, $"{folderId}.ico");
                 if (File.Exists(folderIcon))
                 {
-                    pszIconFile.Clear();
-                    pszIconFile.Append(folderIcon);
-                    piIndex = 0;
-                    pwFlags = GIL_PERINSTANCE | GIL_DONTCACHE;
-                    Log($"   Returning folder icon: '{folderIcon}'");
-                    return 0; // S_OK
+                    return folderIcon;
                 }
             }
 
-            if (File.Exists(fallbackIcon))
+            return fallbackIcon;
+        }
+
+        public int GetIconLocation(
+            uint uFlags,
+            [Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszIconFile,
+            int cchMax,
+            out int piIndex,
+            out uint pwFlags)
+        {
+            Log($"IExtractIconW.GetIconLocation: flags=0x{uFlags:X}, file='{_filePath}'");
+
+            string iconPath = ResolveIconPath();
+            if (File.Exists(iconPath))
             {
                 pszIconFile.Clear();
-                pszIconFile.Append(fallbackIcon);
+                pszIconFile.Append(iconPath);
                 piIndex = 0;
-                pwFlags = GIL_PERINSTANCE | GIL_DONTCACHE;
-                Log($"   Returning fallback empty icon: '{fallbackIcon}'");
+                pwFlags = GIL_PERINSTANCE;
+                Log($"   Returning icon: '{iconPath}'");
                 return 0; // S_OK
             }
 
@@ -172,6 +213,9 @@ namespace FastFolders.ShellExt
             return 0; // S_OK
         }
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern IntPtr LoadImageW(IntPtr hInst, string name, uint type, int cx, int cy, uint fuLoad);
+
         public int Extract(
             [MarshalAs(UnmanagedType.LPWStr)] string pszFile,
             uint nIconIndex,
@@ -181,8 +225,139 @@ namespace FastFolders.ShellExt
         {
             phiconLarge = IntPtr.Zero;
             phiconSmall = IntPtr.Zero;
+
+            if (!string.IsNullOrEmpty(pszFile) && pszFile.EndsWith(".ico", StringComparison.OrdinalIgnoreCase) && File.Exists(pszFile))
+            {
+                int largeSize = (int)(nIconSize & 0xFFFF);
+                int smallSize = (int)((nIconSize >> 16) & 0xFFFF);
+                if (largeSize <= 0) largeSize = 48;
+                if (smallSize <= 0) smallSize = 16;
+
+                const uint IMAGE_ICON = 1;
+                const uint LR_LOADFROMFILE = 0x0010;
+
+                phiconLarge = LoadImageW(IntPtr.Zero, pszFile, IMAGE_ICON, largeSize, largeSize, LR_LOADFROMFILE);
+                phiconSmall = LoadImageW(IntPtr.Zero, pszFile, IMAGE_ICON, smallSize, smallSize, LR_LOADFROMFILE);
+
+                if (phiconLarge != IntPtr.Zero || phiconSmall != IntPtr.Zero)
+                {
+                    Log($"IExtractIconW.Extract: loaded '{pszFile}' ({largeSize}px / {smallSize}px) -> S_OK");
+                    return 0; // S_OK
+                }
+            }
+
             Log($"IExtractIconW.Extract: file='{pszFile}', index={nIconIndex} -> S_FALSE (let shell load)");
             return 1; // S_FALSE -> shell loads from pszIconFile & piIndex
+        }
+        #endregion
+
+        #region IThumbnailProvider
+        [DllImport("user32.dll")]
+        static extern bool DestroyIcon(IntPtr hIcon);
+
+        [DllImport("user32.dll")]
+        static extern bool DrawIconEx(IntPtr hdc, int xLeft, int yTop, IntPtr hIcon, int cxWidth, int cyWidth, uint istepIfAniCur, IntPtr hbrFlickerFreeDraw, uint diFlags);
+
+        [DllImport("user32.dll")]
+        static extern IntPtr GetDC(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+        [DllImport("gdi32.dll")]
+        static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        static extern bool DeleteDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        static extern IntPtr SelectObject(IntPtr hdc, IntPtr hgdiobj);
+
+        [DllImport("gdi32.dll")]
+        static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFO pbmi, uint iUsage, out IntPtr ppvBits, IntPtr hSection, uint dwOffset);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct BITMAPINFOHEADER
+        {
+            public uint biSize;
+            public int biWidth;
+            public int biHeight;
+            public ushort biPlanes;
+            public ushort biBitCount;
+            public uint biCompression;
+            public uint biSizeImage;
+            public int biXPelsPerMeter;
+            public int biYPelsPerMeter;
+            public uint biClrUsed;
+            public uint biClrImportant;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct BITMAPINFO
+        {
+            public BITMAPINFOHEADER bmiHeader;
+            public uint bmiColors;
+        }
+
+        public int GetThumbnail(uint cx, out IntPtr phbmp, out uint pdwAlpha)
+        {
+            phbmp = IntPtr.Zero;
+            pdwAlpha = 2; // WTSAT_ARGB
+
+            try
+            {
+                string iconPath = ResolveIconPath();
+                if (string.IsNullOrEmpty(iconPath) || !File.Exists(iconPath))
+                {
+                    return unchecked((int)0x80004005); // E_FAIL
+                }
+
+                int size = (int)cx;
+                if (size <= 0) size = 48;
+
+                const uint IMAGE_ICON = 1;
+                const uint LR_LOADFROMFILE = 0x0010;
+                IntPtr hIcon = LoadImageW(IntPtr.Zero, iconPath, IMAGE_ICON, size, size, LR_LOADFROMFILE);
+                if (hIcon == IntPtr.Zero)
+                {
+                    return unchecked((int)0x80004005);
+                }
+
+                var bmi = new BITMAPINFO();
+                bmi.bmiHeader.biSize = (uint)Marshal.SizeOf<BITMAPINFOHEADER>();
+                bmi.bmiHeader.biWidth = size;
+                bmi.bmiHeader.biHeight = -size; // top-down DIB
+                bmi.bmiHeader.biPlanes = 1;
+                bmi.bmiHeader.biBitCount = 32;
+                bmi.bmiHeader.biCompression = 0; // BI_RGB
+
+                IntPtr hdcScreen = GetDC(IntPtr.Zero);
+                IntPtr hBmp = CreateDIBSection(hdcScreen, ref bmi, 0, out _, IntPtr.Zero, 0);
+                if (hBmp != IntPtr.Zero)
+                {
+                    IntPtr hdcMem = CreateCompatibleDC(hdcScreen);
+                    IntPtr hOld = SelectObject(hdcMem, hBmp);
+                    DrawIconEx(hdcMem, 0, 0, hIcon, size, size, 0, IntPtr.Zero, 0x0003 /* DI_NORMAL */);
+                    SelectObject(hdcMem, hOld);
+                    DeleteDC(hdcMem);
+                    phbmp = hBmp;
+                }
+
+                ReleaseDC(IntPtr.Zero, hdcScreen);
+                DestroyIcon(hIcon);
+
+                if (phbmp != IntPtr.Zero)
+                {
+                    Log($"IThumbnailProvider.GetThumbnail({size}px): returned '{iconPath}' -> S_OK");
+                    return 0; // S_OK
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"IThumbnailProvider.GetThumbnail error: {ex.Message}");
+            }
+
+            return unchecked((int)0x80004005);
         }
         #endregion
 
@@ -340,6 +515,23 @@ namespace FastFolders.ShellExt
     }
 
     [ComImport]
+    [Guid("b824b49d-22ac-4161-ac8a-9916e8fa3a4f")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IInitializeWithStream
+    {
+        void Initialize(System.Runtime.InteropServices.ComTypes.IStream pstream, uint grfMode);
+    }
+
+    [ComImport]
+    [Guid("e357fccd-a995-4576-b01f-234630154e96")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IThumbnailProvider
+    {
+        [PreserveSig]
+        int GetThumbnail(uint cx, out IntPtr phbmp, out uint pdwAlpha);
+    }
+
+    [ComImport]
     [Guid("00000122-0000-0000-C000-000000000046")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     public interface IDropTarget
@@ -355,7 +547,7 @@ namespace FastFolders.ShellExt
     }
 
     [ComImport]
-    [Guid("b7a8b2dd-0405-11d0-9a40-00a0c90ab50f")]
+    [Guid("b7d14566-0509-4cce-a71f-0a554233bd9b")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     public interface IInitializeWithFile
     {

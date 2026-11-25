@@ -128,12 +128,14 @@ namespace FastFolders.App.Registration
                 const string dropHandlerClsid = "{4F52B20A-685A-4FE4-BA05-4B4DB001FF01}";
                 const string dropHandlerInterfaceGuid = "{000214EE-0000-0000-C000-000000000046}";
                 const string iconHandlerInterfaceGuid = "{000214FA-0000-0000-C000-000000000046}";
+                const string thumbnailProviderGuid = "{E357FCCD-A995-4576-B01F-234630154E96}";
 
                 // 1. Register COM CLSID & InprocServer32
                 if (File.Exists(comHostPath))
                 {
                     using var clsidKey = classesKey.CreateSubKey($@"CLSID\{dropHandlerClsid}");
                     clsidKey.SetValue("", "FastFolders Shell Extension");
+                    clsidKey.SetValue("DisableProcessIsolation", 1, RegistryValueKind.DWord);
                     using var inprocKey = clsidKey.CreateSubKey("InprocServer32");
                     inprocKey.SetValue("", comHostPath);
                     inprocKey.SetValue("ThreadingModel", "Apartment");
@@ -155,6 +157,7 @@ namespace FastFolders.App.Registration
                         {
                             using var lmClsidKey = lmClassesKey.CreateSubKey($@"CLSID\{dropHandlerClsid}");
                             lmClsidKey.SetValue("", "FastFolders Shell Extension");
+                            lmClsidKey.SetValue("DisableProcessIsolation", 1, RegistryValueKind.DWord);
                             using var lmInprocKey = lmClsidKey.CreateSubKey("InprocServer32");
                             lmInprocKey.SetValue("", comHostPath);
                             lmInprocKey.SetValue("ThreadingModel", "Apartment");
@@ -171,6 +174,7 @@ namespace FastFolders.App.Registration
                 using (var extKey = classesKey.CreateSubKey(".ffolder"))
                 {
                     extKey.SetValue("", "FastFolders.Container");
+                    extKey.SetValue("Treatment", 0, RegistryValueKind.DWord);
                     using var shellNewKey = extKey.CreateSubKey("ShellNew");
                     shellNewKey.SetValue("NullFile", "");
                     shellNewKey.SetValue("ItemName", "FastFolder");
@@ -201,6 +205,10 @@ namespace FastFolders.App.Registration
                     {
                         extIconHandlerGuidKey.SetValue("", dropHandlerClsid);
                     }
+                    using (var extThumbKey = extKey.CreateSubKey($@"Shellex\{thumbnailProviderGuid}"))
+                    {
+                        extThumbKey.SetValue("", dropHandlerClsid);
+                    }
                 }
 
                 // 3. FastFolders.Container ProgID
@@ -209,6 +217,7 @@ namespace FastFolders.App.Registration
                     progIdKey.SetValue("", "FastFolder");
                     progIdKey.SetValue("FriendlyTypeName", "FastFolder");
                     progIdKey.SetValue("NeverShowExt", "");
+                    progIdKey.SetValue("Treatment", 0, RegistryValueKind.DWord);
 
                     // DefaultIcon (quoted .ico path without trailing ,0)
                     using (var iconKey = progIdKey.CreateSubKey("DefaultIcon"))
@@ -231,6 +240,10 @@ namespace FastFolders.App.Registration
                     using (var iconHandlerGuidKey = progIdKey.CreateSubKey($@"Shellex\{iconHandlerInterfaceGuid}"))
                     {
                         iconHandlerGuidKey.SetValue("", dropHandlerClsid);
+                    }
+                    using (var thumbKey = progIdKey.CreateSubKey($@"Shellex\{thumbnailProviderGuid}"))
+                    {
+                        thumbKey.SetValue("", dropHandlerClsid);
                     }
 
                     // Register DropHandler for drag-and-drop directly onto .ffolder icon
