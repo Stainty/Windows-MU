@@ -175,6 +175,7 @@ namespace FastFolders.App.Registration
                 {
                     extKey.SetValue("", "FastFolders.Container");
                     extKey.SetValue("Treatment", 0, RegistryValueKind.DWord);
+                    extKey.SetValue("TypeOverlay", "");
                     using var shellNewKey = extKey.CreateSubKey("ShellNew");
                     shellNewKey.SetValue("NullFile", "");
                     shellNewKey.SetValue("ItemName", "FastFolder");
@@ -218,6 +219,7 @@ namespace FastFolders.App.Registration
                     progIdKey.SetValue("FriendlyTypeName", "FastFolder");
                     progIdKey.SetValue("NeverShowExt", "");
                     progIdKey.SetValue("Treatment", 0, RegistryValueKind.DWord);
+                    progIdKey.SetValue("TypeOverlay", "");
 
                     // DefaultIcon (quoted .ico path without trailing ,0)
                     using (var iconKey = progIdKey.CreateSubKey("DefaultIcon"))
@@ -285,6 +287,11 @@ namespace FastFolders.App.Registration
                 // 4. SystemFileAssociations\.ffolder
                 try
                 {
+                    using (var sfaRoot = classesKey.CreateSubKey(@"SystemFileAssociations\.ffolder"))
+                    {
+                        sfaRoot.SetValue("Treatment", 0, RegistryValueKind.DWord);
+                        sfaRoot.SetValue("TypeOverlay", "");
+                    }
                     using (var sfaKey = classesKey.CreateSubKey(@"SystemFileAssociations\.ffolder\shellex\DropHandler"))
                     {
                         sfaKey.SetValue("", dropHandlerClsid);

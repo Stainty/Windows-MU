@@ -142,6 +142,20 @@ namespace FastFolders.App.Icons
 
                 if (!string.IsNullOrEmpty(containerFilePath))
                 {
+                    if (File.Exists(containerFilePath))
+                    {
+                        try
+                        {
+                            // Bump LastWriteTimeUtc of the .ffolder descriptor so Windows Explorer's
+                            // thumbnail cache invalidates and re-queries IThumbnailProvider immediately
+                            var now = DateTime.UtcNow;
+                            var prev = File.GetLastWriteTimeUtc(containerFilePath);
+                            if (now <= prev) now = prev.AddMilliseconds(50);
+                            File.SetLastWriteTimeUtc(containerFilePath, now);
+                        }
+                        catch { }
+                    }
+
                     SHChangeNotify(0x00002000 /* SHCNE_UPDATEITEM */, 0x0005 /* SHCNF_PATHW */, containerFilePath, null);
                     FastFolders.Core.Desktop.DesktopHelper.RedrawDesktopItem(containerFilePath);
                 }
