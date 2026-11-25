@@ -99,19 +99,67 @@ namespace FastFolders.ShellExt
         {
             Log($"IExtractIconW.GetIconLocation: flags=0x{uFlags:X}, file='{_filePath}'");
 
-            // Check if there is a generated icon in cache for this container
             string cacheDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "FastFolders", "Cache", "Icons");
 
-            string defaultIcon = Path.Combine(cacheDir, "test_preview.ico");
-            if (File.Exists(defaultIcon))
+            string fallbackIcon = Path.Combine(cacheDir, "container_custom_empty.ico");
+            if (!File.Exists(fallbackIcon))
+            {
+                fallbackIcon = Path.Combine(cacheDir, "container_custom.ico");
+            }
+
+            string? folderId = null;
+            if (!string.IsNullOrEmpty(_filePath) && File.Exists(_filePath))
+            {
+                try
+                {
+                    string text = File.ReadAllText(_filePath);
+                    int idx = text.IndexOf("\"folderId\"", StringComparison.OrdinalIgnoreCase);
+                    if (idx >= 0)
+                    {
+                        int colon = text.IndexOf(':', idx);
+                        if (colon >= 0)
+                        {
+                            int q1 = text.IndexOf('"', colon);
+                            if (q1 >= 0)
+                            {
+                                int q2 = text.IndexOf('"', q1 + 1);
+                                if (q2 > q1)
+                                {
+                                    folderId = text.Substring(q1 + 1, q2 - q1 - 1).Trim();
+                                }
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log($"GetIconLocation read error for '{_filePath}': {ex.Message}");
+                }
+            }
+
+            if (!string.IsNullOrEmpty(folderId))
+            {
+                string folderIcon = Path.Combine(cacheDir, $"{folderId}.ico");
+                if (File.Exists(folderIcon))
+                {
+                    pszIconFile.Clear();
+                    pszIconFile.Append(folderIcon);
+                    piIndex = 0;
+                    pwFlags = GIL_PERINSTANCE | GIL_DONTCACHE;
+                    Log($"   Returning folder icon: '{folderIcon}'");
+                    return 0; // S_OK
+                }
+            }
+
+            if (File.Exists(fallbackIcon))
             {
                 pszIconFile.Clear();
-                pszIconFile.Append(defaultIcon);
+                pszIconFile.Append(fallbackIcon);
                 piIndex = 0;
                 pwFlags = GIL_PERINSTANCE | GIL_DONTCACHE;
-                Log($"   Returning custom icon: {defaultIcon}");
+                Log($"   Returning fallback empty icon: '{fallbackIcon}'");
                 return 0; // S_OK
             }
 
@@ -120,6 +168,7 @@ namespace FastFolders.ShellExt
             pszIconFile.Append("shell32.dll");
             piIndex = 3;
             pwFlags = GIL_PERINSTANCE;
+            Log($"   Returning shell32.dll fallback");
             return 0; // S_OK
         }
 

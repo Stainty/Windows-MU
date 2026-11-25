@@ -260,18 +260,17 @@ namespace FastFolders.App.Views
 
         public bool IsCursorInsideUnion(int screenX, int screenY)
         {
-            // If dragging an item out, let the panel close immediately when cursor leaves
-            // Bridge threshold between icon and panel (20px)
-            const int bridge = 20;
+            // Margin around icon and panel for smooth mouse transition (12px)
+            const int margin = 12;
 
-            // 1. Icon rectangle with bridge
-            if (screenX >= CurrentIconInfo.ScreenLeft - bridge && screenX <= CurrentIconInfo.ScreenRight + bridge &&
-                screenY >= CurrentIconInfo.ScreenTop - bridge && screenY <= CurrentIconInfo.ScreenBottom + bridge)
+            // 1. Icon rectangle with margin
+            if (screenX >= CurrentIconInfo.ScreenLeft - margin && screenX <= CurrentIconInfo.ScreenRight + margin &&
+                screenY >= CurrentIconInfo.ScreenTop - margin && screenY <= CurrentIconInfo.ScreenBottom + margin)
             {
                 return true;
             }
 
-            // 2. Panel rectangle
+            // 2. Panel rectangle with margin
             double pLeft = this.Left;
             double pTop = this.Top;
             double pW = this.ActualWidth > 0 ? this.ActualWidth : (this.Width > 0 ? this.Width : 310);
@@ -279,21 +278,38 @@ namespace FastFolders.App.Views
             double pRight = pLeft + pW;
             double pBottom = pTop + pH;
 
-            if (screenX >= pLeft - bridge && screenX <= pRight + bridge &&
-                screenY >= pTop - bridge && screenY <= pBottom + bridge)
+            if (screenX >= pLeft - margin && screenX <= pRight + margin &&
+                screenY >= pTop - margin && screenY <= pBottom + margin)
             {
                 return true;
             }
 
-            // 3. Convex bridge bounding box between icon and panel
-            double minX = Math.Min(CurrentIconInfo.ScreenLeft, pLeft) - bridge;
-            double maxX = Math.Max(CurrentIconInfo.ScreenRight, pRight) + bridge;
-            double minY = Math.Min(CurrentIconInfo.ScreenTop, pTop) - bridge;
-            double maxY = Math.Max(CurrentIconInfo.ScreenBottom, pBottom) + bridge;
-
-            if (screenX >= minX && screenX <= maxX && screenY >= minY && screenY <= maxY)
+            // 3. Narrow bridge connecting icon and panel directly (only the space between adjacent edges)
+            // If panel is to the right of icon:
+            if (pLeft > CurrentIconInfo.ScreenRight)
             {
-                return true;
+                double bridgeMinX = CurrentIconInfo.ScreenRight - margin;
+                double bridgeMaxX = pLeft + margin;
+                double bridgeMinY = Math.Max(CurrentIconInfo.ScreenTop, pTop) - margin;
+                double bridgeMaxY = Math.Min(CurrentIconInfo.ScreenBottom, pBottom) + margin;
+
+                if (screenX >= bridgeMinX && screenX <= bridgeMaxX && screenY >= bridgeMinY && screenY <= bridgeMaxY)
+                {
+                    return true;
+                }
+            }
+            // If panel is to the left of icon:
+            else if (pRight < CurrentIconInfo.ScreenLeft)
+            {
+                double bridgeMinX = pRight - margin;
+                double bridgeMaxX = CurrentIconInfo.ScreenLeft + margin;
+                double bridgeMinY = Math.Max(CurrentIconInfo.ScreenTop, pTop) - margin;
+                double bridgeMaxY = Math.Min(CurrentIconInfo.ScreenBottom, pBottom) + margin;
+
+                if (screenX >= bridgeMinX && screenX <= bridgeMaxX && screenY >= bridgeMinY && screenY <= bridgeMaxY)
+                {
+                    return true;
+                }
             }
 
             return false;

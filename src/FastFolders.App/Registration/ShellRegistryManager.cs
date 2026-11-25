@@ -67,36 +67,30 @@ namespace FastFolders.App.Registration
                 string exePath = Environment.ProcessPath ?? "";
                 if (string.IsNullOrEmpty(exePath)) return;
 
-                // 0. Ensure multi-resolution default icons exist
+                // 0. Ensure multi-resolution default icons exist (clean and empty)
                 string cacheDir = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "FastFolders", "Cache", "Icons");
                 Directory.CreateDirectory(cacheDir);
 
+                string customEmptyIcoPath = Path.Combine(cacheDir, "container_custom_empty.ico");
+                string windowsEmptyIcoPath = Path.Combine(cacheDir, "container_windows_empty.ico");
                 string customIcoPath = Path.Combine(cacheDir, "container_custom.ico");
                 string windowsIcoPath = Path.Combine(cacheDir, "container_windows.ico");
 
-                if (!File.Exists(customIcoPath))
+                try
                 {
-                    try
-                    {
-                        var bmp = IconComposer.CreateFourThumbnailsIcon(FastFolders.Core.Models.FolderStyle.Custom, null, 256);
-                        IconComposer.SaveMultiResolutionIco(bmp, customIcoPath);
-                    }
-                    catch { }
-                }
+                    var bmpCustom = IconComposer.CreateFourThumbnailsIcon(FastFolders.Core.Models.FolderStyle.Custom, null, 256);
+                    IconComposer.SaveMultiResolutionIco(bmpCustom, customEmptyIcoPath);
+                    IconComposer.SaveMultiResolutionIco(bmpCustom, customIcoPath);
 
-                if (!File.Exists(windowsIcoPath))
-                {
-                    try
-                    {
-                        var bmp = IconComposer.CreateFourThumbnailsIcon(FastFolders.Core.Models.FolderStyle.Windows, null, 256);
-                        IconComposer.SaveMultiResolutionIco(bmp, windowsIcoPath);
-                    }
-                    catch { }
+                    var bmpWin = IconComposer.CreateFourThumbnailsIcon(FastFolders.Core.Models.FolderStyle.Windows, null, 256);
+                    IconComposer.SaveMultiResolutionIco(bmpWin, windowsEmptyIcoPath);
+                    IconComposer.SaveMultiResolutionIco(bmpWin, windowsIcoPath);
                 }
+                catch { }
 
-                string icoPath = File.Exists(customIcoPath) ? customIcoPath : (File.Exists(windowsIcoPath) ? windowsIcoPath : Path.Combine(cacheDir, "test_preview.ico"));
+                string icoPath = customEmptyIcoPath;
 
                 // Locate and deploy COM DropHandler DLL
                 string appDir = Path.GetDirectoryName(exePath) ?? "";
@@ -133,6 +127,7 @@ namespace FastFolders.App.Registration
 
                 const string dropHandlerClsid = "{4F52B20A-685A-4FE4-BA05-4B4DB001FF01}";
                 const string dropHandlerInterfaceGuid = "{000214EE-0000-0000-C000-000000000046}";
+                const string iconHandlerInterfaceGuid = "{000214EB-0000-0000-C000-000000000046}";
 
                 // 1. Register COM CLSID & InprocServer32
                 if (File.Exists(comHostPath))
@@ -147,7 +142,7 @@ namespace FastFolders.App.Registration
                     {
                         using var approvedKey = Registry.CurrentUser.CreateSubKey(
                             @"Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved");
-                        approvedKey?.SetValue(dropHandlerClsid, "FastFolders Drop Handler");
+                        approvedKey?.SetValue(dropHandlerClsid, "FastFolders Shell Extension");
                     }
                     catch { }
                 }
@@ -176,6 +171,16 @@ namespace FastFolders.App.Registration
                     {
                         extDropGuidKey.SetValue("", dropHandlerClsid);
                     }
+
+                    // Register IconHandler under .ffolder
+                    using (var extIconHandlerKey = extKey.CreateSubKey(@"Shellex\IconHandler"))
+                    {
+                        extIconHandlerKey.SetValue("", dropHandlerClsid);
+                    }
+                    using (var extIconHandlerGuidKey = extKey.CreateSubKey($@"Shellex\{iconHandlerInterfaceGuid}"))
+                    {
+                        extIconHandlerGuidKey.SetValue("", dropHandlerClsid);
+                    }
                 }
 
                 // 3. FastFolders.Container ProgID
@@ -198,13 +203,15 @@ namespace FastFolders.App.Registration
                         }
                     }
 
-                    // Ensure legacy Shellex\IconHandler is removed so it never blocks DefaultIcon
-                    try
+                    // Register IconHandler for dynamic 4-thumbnails per folder
+                    using (var iconHandlerKey = progIdKey.CreateSubKey(@"Shellex\IconHandler"))
                     {
-                        using var shellexKey = progIdKey.OpenSubKey("Shellex", true);
-                        shellexKey?.DeleteSubKey("IconHandler", false);
+                        iconHandlerKey.SetValue("", dropHandlerClsid);
                     }
-                    catch { }
+                    using (var iconHandlerGuidKey = progIdKey.CreateSubKey($@"Shellex\{iconHandlerInterfaceGuid}"))
+                    {
+                        iconHandlerGuidKey.SetValue("", dropHandlerClsid);
+                    }
 
                     // Register DropHandler for drag-and-drop directly onto .ffolder icon
                     using (var dropKey = progIdKey.CreateSubKey(@"Shellex\DropHandler"))

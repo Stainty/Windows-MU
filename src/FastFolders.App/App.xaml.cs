@@ -123,14 +123,24 @@ namespace FastFolders.App
 
             // 5. Start Desktop Watcher
             _desktopWatcher = new DesktopWatcher(_library);
-            _desktopWatcher.FolderCreatedOrInitialized += (id, p) => _hoverManager?.RefreshDesktopFolders();
-            _desktopWatcher.FolderRenamed += (id, n) => _hoverManager?.RefreshDesktopFolders();
+            _desktopWatcher.FolderCreatedOrInitialized += (id, p) =>
+            {
+                _hoverManager?.RefreshDesktopFolders();
+                UpdateFolderIcon(id, p);
+            };
+            _desktopWatcher.FolderRenamed += (id, n) =>
+            {
+                _hoverManager?.RefreshDesktopFolders();
+                UpdateFolderIcon(id);
+            };
             _desktopWatcher.FolderDeleted += (id) => _hoverManager?.RefreshDesktopFolders();
             _desktopWatcher.Start();
 
             // 6. Start Hover Manager for Desktop Panels
             _hoverManager = new FastFolders.App.Hover.HoverManager(_library, _desktopWatcher);
             _hoverManager.Start();
+
+            InitializeAllDesktopFolderIcons();
 
             // 7. Start IPC Server for Shell Context Menu actions
             _ipcServer = new IpcServer();
@@ -221,7 +231,7 @@ namespace FastFolders.App
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "FastFolders", "Cache", "Icons");
                 Directory.CreateDirectory(cacheDir);
-                string icoPath = Path.Combine(cacheDir, $"container_{style.ToString().ToLower()}.ico");
+                string icoPath = Path.Combine(cacheDir, $"{desc.FolderId}.ico");
 
                 FastFolders.App.Icons.IconComposer.UpdateContainerIcon(style, icoPath, itemPaths, containerPath);
 
@@ -234,6 +244,55 @@ namespace FastFolders.App
 
                 _hoverManager?.RefreshDesktopFolders();
             }
+        }
+
+        private void UpdateFolderIcon(string folderId, string? ffolderPath = null)
+        {
+            try
+            {
+                if (_library == null) return;
+                var folder = _library.Database.GetFolderById(folderId);
+                var style = folder?.Style ?? FolderStyle.Custom;
+
+                if (string.IsNullOrEmpty(ffolderPath))
+                {
+                    string desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+                    string name = folder?.DisplayName ?? "FastFolder";
+                    ffolderPath = Path.Combine(desktopDir, $"{name}.ffolder");
+                }
+
+                var dbItems = _library.Database.GetItemsByFolderId(folderId);
+                var itemPaths = dbItems?.Select(i => _library.GetItemFullPath(i))
+                    .Where(p => !string.IsNullOrEmpty(p) && (File.Exists(p) || Directory.Exists(p)))
+                    .Take(4).ToList() ?? new List<string>();
+
+                string cacheDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "FastFolders", "Cache", "Icons");
+                Directory.CreateDirectory(cacheDir);
+                string icoPath = Path.Combine(cacheDir, $"{folderId}.ico");
+
+                FastFolders.App.Icons.IconComposer.UpdateContainerIcon(style, icoPath, itemPaths, ffolderPath);
+            }
+            catch { }
+        }
+
+        private void InitializeAllDesktopFolderIcons()
+        {
+            try
+            {
+                string desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+                if (!Directory.Exists(desktopDir)) return;
+
+                foreach (var file in Directory.GetFiles(desktopDir, "*.ffolder"))
+                {
+                    if (FolderDescriptor.TryRead(file, out var desc) && desc != null)
+                    {
+                        UpdateFolderIcon(desc.FolderId, file);
+                    }
+                }
+            }
+            catch { }
         }
 
         private bool PromptExecutableAction(string exePath)
@@ -288,11 +347,11 @@ namespace FastFolders.App
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "FastFolders", "Cache", "Icons");
             Directory.CreateDirectory(cacheDir);
-            string icoPath = Path.Combine(cacheDir, $"container_{newStyle.ToString().ToLower()}.ico");
+            string icoPath = Path.Combine(cacheDir, $"{desc.FolderId}.ico");
 
             var dbItems = _library.Database.GetItemsByFolderId(desc.FolderId);
-            var itemPaths = dbItems?.Select(i => _library.GetItemFullPath(i)).Where(p => !string.IsNullOrEmpty(p)).Take(4).ToList();
-            FastFolders.App.Icons.IconComposer.UpdateContainerIcon(newStyle, icoPath, itemPaths, filePath, isStyleChange: true);
+            var itemPaths = dbItems?.Select(i => _library.GetItemFullPath(i)).Where(p => !string.IsNullOrEmpty(p) && (File.Exists(p) || Directory.Exists(p))).Take(4).ToList();
+            FastFolders.App.Icons.IconComposer.UpdateContainerIcon(newStyle, icoPath, itemPaths, filePath, isStyleChange: false);
 
             _trayManager?.ShowNotification(
                 $"Стиль изменен: {name}",

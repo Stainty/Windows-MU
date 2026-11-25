@@ -125,7 +125,7 @@ namespace FastFolders.App.Hover
                         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                         "FastFolders", "Cache", "Icons");
                     Directory.CreateDirectory(cacheDir);
-                    string icoPath = Path.Combine(cacheDir, $"container_{folder.Style.ToString().ToLower()}.ico");
+                    string icoPath = Path.Combine(cacheDir, $"{folderId}.ico");
 
                     FastFolders.App.Icons.IconComposer.UpdateContainerIcon(folder.Style, icoPath, itemPaths, ffolderPath);
                     _library.Log($"[HoverManager] Обновлен динамический значок для '{folder.DisplayName}' ({itemPaths?.Count ?? 0} миниатюр)");
@@ -230,6 +230,28 @@ namespace FastFolders.App.Hover
             {
                 // Do not close panel while user interacts with context menu or modal dialog
                 if (_panel.IsInteracting) return;
+
+                // Check if cursor is directly over another FastFolder icon
+                DesktopItemInfo? otherFolder = null;
+                for (int i = 0; i < _desktopFastFolders.Count; i++)
+                {
+                    var f = _desktopFastFolders[i];
+                    if (f.Contains(pt.x, pt.y) && !string.Equals(f.FullPath, _panel.CurrentIconInfo.FullPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        otherFolder = f;
+                        break;
+                    }
+                }
+
+                if (otherFolder.HasValue)
+                {
+                    _panel.Hide();
+                    _isPanelShown = false;
+                    _hoveredItem = otherFolder.Value;
+                    _hoverStartTime = DateTime.UtcNow;
+                    _library.Log($"[HoverManager] Немедленное переключение панели на '{otherFolder.Value.Name}'");
+                    return;
+                }
 
                 // Check if cursor has left the union area of the icon and the panel,
                 // OR if another window is covering the cursor (e.g. user Alt-Tabbed or moved to another app)
