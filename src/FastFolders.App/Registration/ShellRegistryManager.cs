@@ -127,7 +127,7 @@ namespace FastFolders.App.Registration
 
                 const string dropHandlerClsid = "{4F52B20A-685A-4FE4-BA05-4B4DB001FF01}";
                 const string dropHandlerInterfaceGuid = "{000214EE-0000-0000-C000-000000000046}";
-                const string iconHandlerInterfaceGuid = "{000214EB-0000-0000-C000-000000000046}";
+                const string iconHandlerInterfaceGuid = "{000214FA-0000-0000-C000-000000000046}";
 
                 // 1. Register COM CLSID & InprocServer32
                 if (File.Exists(comHostPath))
@@ -143,6 +143,26 @@ namespace FastFolders.App.Registration
                         using var approvedKey = Registry.CurrentUser.CreateSubKey(
                             @"Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved");
                         approvedKey?.SetValue(dropHandlerClsid, "FastFolders Shell Extension");
+                    }
+                    catch { }
+
+                    // Also register CLSID & Approved in HKLM when permissions allow,
+                    // because Windows SHCoCreateInstance requires HKLM for IconHandler in some contexts
+                    try
+                    {
+                        using var lmClassesKey = Registry.LocalMachine.OpenSubKey(@"Software\Classes", true);
+                        if (lmClassesKey != null)
+                        {
+                            using var lmClsidKey = lmClassesKey.CreateSubKey($@"CLSID\{dropHandlerClsid}");
+                            lmClsidKey.SetValue("", "FastFolders Shell Extension");
+                            using var lmInprocKey = lmClsidKey.CreateSubKey("InprocServer32");
+                            lmInprocKey.SetValue("", comHostPath);
+                            lmInprocKey.SetValue("ThreadingModel", "Apartment");
+                        }
+
+                        using var lmApprovedKey = Registry.LocalMachine.CreateSubKey(
+                            @"Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved");
+                        lmApprovedKey?.SetValue(dropHandlerClsid, "FastFolders Shell Extension");
                     }
                     catch { }
                 }

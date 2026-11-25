@@ -318,7 +318,7 @@ namespace FastFolders.ShellExt
     }
 
     [ComImport]
-    [Guid("000214eb-0000-0000-c000-000000000046")]
+    [Guid("000214fa-0000-0000-c000-000000000046")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     public interface IExtractIconW
     {
