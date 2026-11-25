@@ -150,11 +150,11 @@ namespace FastFolders.App.Views
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "FastFolders", "Cache", "Icons");
                 Directory.CreateDirectory(cacheDir);
-                string icoPath = Path.Combine(cacheDir, $"container_{newStyle.ToString().ToLower()}.ico");
+                string icoPath = Path.Combine(cacheDir, $"{_folder.Id}.ico");
 
                 var dbItems = _library.Database.GetItemsByFolderId(_folder.Id);
-                var itemPaths = dbItems?.Select(i => _library.GetItemFullPath(i)).Where(p => !string.IsNullOrEmpty(p)).Take(4).ToList();
-                FastFolders.App.Icons.IconComposer.UpdateContainerIcon(newStyle, icoPath, itemPaths, _filePath, isStyleChange: true);
+                var itemPaths = dbItems?.Select(i => _library.GetItemFullPath(i)).Where(p => !string.IsNullOrEmpty(p) && (File.Exists(p) || Directory.Exists(p))).Take(4).ToList();
+                FastFolders.App.Icons.IconComposer.UpdateContainerIcon(newStyle, icoPath, itemPaths, _filePath, isStyleChange: false);
             }
         }
 
@@ -266,13 +266,13 @@ namespace FastFolders.App.Views
         {
             if (_folder == null) return;
             var dbItems = _library.Database.GetItemsByFolderId(_folder.Id);
-            var itemPaths = dbItems?.Select(i => _library.GetItemFullPath(i)).Where(p => !string.IsNullOrEmpty(p)).Take(4).ToList();
+            var itemPaths = dbItems?.Select(i => _library.GetItemFullPath(i)).Where(p => !string.IsNullOrEmpty(p) && (File.Exists(p) || Directory.Exists(p))).Take(4).ToList();
 
             string cacheDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "FastFolders", "Cache", "Icons");
             Directory.CreateDirectory(cacheDir);
-            string icoPath = Path.Combine(cacheDir, $"container_{_folder.Style.ToString().ToLower()}.ico");
+            string icoPath = Path.Combine(cacheDir, $"{_folder.Id}.ico");
 
             FastFolders.App.Icons.IconComposer.UpdateContainerIcon(_folder.Style, icoPath, itemPaths, _filePath);
         }

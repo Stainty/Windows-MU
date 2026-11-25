@@ -134,7 +134,7 @@ namespace FastFolders.App.Views
 
             if (style == FolderStyle.Windows)
             {
-                PanelBorder.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(160, 255, 196, 37));
+                PanelBorder.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(170, 240, 206, 108));
             }
             else
             {

@@ -58,10 +58,10 @@ namespace FastFolders.App.Icons
 
             if (style == FolderStyle.Windows)
             {
-                // Classic Windows yellow folder style
-                bgColor = WpfColor.FromArgb(250, 255, 196, 37);      // Windows folder yellow/gold
-                borderColor = WpfColor.FromArgb(255, 218, 142, 12);  // Rich amber folder border
-                thumbBgColor = WpfColor.FromArgb(170, 255, 255, 255);// Semi-transparent white card
+                // Classic Windows folder color matched to standard shell32 folder (soft warm yellow)
+                bgColor = WpfColor.FromArgb(245, 247, 214, 115);      // Soft classic folder fill (#F7D673)
+                borderColor = WpfColor.FromArgb(255, 214, 174, 78);   // Muted warm gold-ochre border (#D6AE4E)
+                thumbBgColor = WpfColor.FromArgb(145, 255, 252, 242); // Soft semi-transparent warm card
             }
             else
             {
