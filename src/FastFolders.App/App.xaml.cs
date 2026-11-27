@@ -118,8 +118,9 @@ namespace FastFolders.App
             _library = new LibraryManager(config.LibraryPath!);
             _library.Log($"[App] Приложение запущено (PID: {Environment.ProcessId}). Args: {string.Join(" ", e.Args)}");
 
-            // 4. Register Shell Context Menu & ShellNew in Registry
+            // 4. Register Shell Context Menu & ShellNew in Registry, and sync AutoStart
             ShellRegistryManager.RegisterShellIntegration();
+            ConfigManager.SyncAutoStart(config.StartWithWindows);
 
             // 5. Start Desktop Watcher
             _desktopWatcher = new DesktopWatcher(_library);
@@ -165,10 +166,16 @@ namespace FastFolders.App
                 _hoverManager?.RefreshDesktopFolders();
             };
 
-            _trayManager.ShowNotification(
-                "FastFolders запущен",
-                "Контекстное меню и рабочий стол активны. Нажмите по значку в трее для настроек.",
-                System.Windows.Forms.ToolTipIcon.Info);
+            if (!config.HasShownStartupTip)
+            {
+                _trayManager.ShowNotification(
+                    "FastFolders запущен",
+                    "Контекстное меню и рабочий стол активны. Нажмите по значку в трее для настроек.",
+                    System.Windows.Forms.ToolTipIcon.Info);
+
+                config.HasShownStartupTip = true;
+                try { ConfigManager.SaveConfig(config); } catch { }
+            }
 
             // 9. If started with arguments on first instance, handle them
             if (e.Args.Length > 0)

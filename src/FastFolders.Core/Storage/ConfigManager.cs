@@ -9,7 +9,8 @@ namespace FastFolders.Core.Storage
     {
         public int SchemaVersion { get; set; } = 1;
         public string? LibraryPath { get; set; }
-        public bool StartWithWindows { get; set; } = false;
+        public bool StartWithWindows { get; set; } = true;
+        public bool HasShownStartupTip { get; set; } = false;
         public DateTime LastUpdated { get; set; } = DateTime.UtcNow;
     }
 
