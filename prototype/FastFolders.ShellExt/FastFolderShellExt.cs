@@ -153,10 +153,10 @@ namespace FastFolders.ShellExt
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "FastFolders", "Cache", "Icons");
 
-            string fallbackIcon = Path.Combine(cacheDir, "container_custom_empty.ico");
+            string fallbackIcon = Path.Combine(cacheDir, "container_windows_empty.ico");
             if (!File.Exists(fallbackIcon))
             {
-                fallbackIcon = Path.Combine(cacheDir, "container_custom.ico");
+                fallbackIcon = Path.Combine(cacheDir, "container_windows.ico");
             }
 
             string? folderId = _folderId;

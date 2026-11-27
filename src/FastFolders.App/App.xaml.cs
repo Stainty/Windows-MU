@@ -125,15 +125,24 @@ namespace FastFolders.App
             _desktopWatcher = new DesktopWatcher(_library);
             _desktopWatcher.FolderCreatedOrInitialized += (id, p) =>
             {
-                _hoverManager?.RefreshDesktopFolders();
-                UpdateFolderIcon(id, p);
+                Dispatcher.InvokeAsync(() =>
+                {
+                    _hoverManager?.RefreshDesktopFolders();
+                    UpdateFolderIcon(id, p);
+                });
             };
             _desktopWatcher.FolderRenamed += (id, n) =>
             {
-                _hoverManager?.RefreshDesktopFolders();
-                UpdateFolderIcon(id);
+                Dispatcher.InvokeAsync(() =>
+                {
+                    _hoverManager?.RefreshDesktopFolders();
+                    UpdateFolderIcon(id);
+                });
             };
-            _desktopWatcher.FolderDeleted += (id) => _hoverManager?.RefreshDesktopFolders();
+            _desktopWatcher.FolderDeleted += (id) =>
+            {
+                Dispatcher.InvokeAsync(() => _hoverManager?.RefreshDesktopFolders());
+            };
             _desktopWatcher.Start();
 
             // 6. Start Hover Manager for Desktop Panels
