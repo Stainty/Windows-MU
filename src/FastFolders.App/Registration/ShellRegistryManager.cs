@@ -90,7 +90,7 @@ namespace FastFolders.App.Registration
                 }
                 catch { }
 
-                string icoPath = windowsEmptyIcoPath;
+                string icoPath = customEmptyIcoPath;
 
                 // Locate and deploy COM DropHandler DLL
                 string appDir = Path.GetDirectoryName(exePath) ?? "";

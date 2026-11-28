@@ -59,6 +59,7 @@ namespace FastFolders.App.Views
         private WpfPoint _dragStartPoint;
         private bool _isDragging = false;
         private bool _internalDropHandled = false;
+        private bool _isSyncingScroll = false;
         private FolderItemViewModel? _lastAnchorItem;
 
         private IDropTargetHelper? _dropHelper;
@@ -150,6 +151,46 @@ namespace FastFolders.App.Views
             _lastAnchorItem = null;
 
             TxtEmptyHint.Visibility = (Items.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void PanelScrollViewer_ScrollChanged(object sender, System.Windows.Controls.ScrollChangedEventArgs e)
+        {
+            if (_isSyncingScroll) return;
+            _isSyncingScroll = true;
+            try
+            {
+                if (PanelScrollViewer.ScrollableHeight > 0.5)
+                {
+                    ExternalScrollBar.Maximum = PanelScrollViewer.ScrollableHeight;
+                    ExternalScrollBar.ViewportSize = PanelScrollViewer.ViewportHeight;
+                    ExternalScrollBar.SmallChange = 24;
+                    ExternalScrollBar.LargeChange = Math.Max(48, PanelScrollViewer.ViewportHeight * 0.8);
+                    ExternalScrollBar.Value = PanelScrollViewer.VerticalOffset;
+                    ExternalScrollBar.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    ExternalScrollBar.Visibility = Visibility.Collapsed;
+                }
+            }
+            finally
+            {
+                _isSyncingScroll = false;
+            }
+        }
+
+        private void ExternalScrollBar_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_isSyncingScroll) return;
+            _isSyncingScroll = true;
+            try
+            {
+                PanelScrollViewer.ScrollToVerticalOffset(e.NewValue);
+            }
+            finally
+            {
+                _isSyncingScroll = false;
+            }
         }
 
         private void Panel_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -776,6 +817,7 @@ namespace FastFolders.App.Views
 
                             if (anyRemoved)
                             {
+                                _library?.CleanupEmptyStorageDirectories();
                                 TxtEmptyHint.Visibility = (Items.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
                                 FolderContentsChanged?.Invoke(CurrentFolderId);
                             }

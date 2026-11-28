@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -24,6 +25,7 @@ namespace FastFolders.Core.Lifecycle
         public event Action<string, string>? FolderCreatedOrInitialized; // folderId, path
         public event Action<string, string>? FolderRenamed;              // folderId, newName
         public event Action<string>? FolderDeleted;                      // folderId
+        public event Action<string, string, List<ItemModel>>? FolderDeletedWithItems; // folderId, folderName, items
 
         public DesktopWatcher(LibraryManager library)
         {
@@ -87,10 +89,21 @@ namespace FastFolders.Core.Lifecycle
 
                         _pathToId.TryRemove(deletedPath, out _);
                         _idToPath.TryRemove(folderId, out _);
-                        _db.DeleteFolder(folderId);
 
-                        _library.Log($"[DesktopWatcher] Контейнер удален с рабочего стола: '{deletedPath}' ({folderId}). Файлы сохранены в библиотеке.");
+                        var folderRecord = _db.GetFolderById(folderId);
+                        string folderName = folderRecord?.DisplayName ?? Path.GetFileNameWithoutExtension(deletedPath);
+                        var items = _db.GetItemsByFolderId(folderId);
+
+                        _db.DeleteFolder(folderId);
+                        _library.CleanupEmptyStorageDirectories();
+
+                        _library.Log($"[DesktopWatcher] Контейнер удален с рабочего стола: '{deletedPath}' ({folderId}), элементов было: {items.Count}.");
                         FolderDeleted?.Invoke(folderId);
+
+                        if (items.Count > 0)
+                        {
+                            FolderDeletedWithItems?.Invoke(folderId, folderName, items);
+                        }
                     }
                 }
             }
@@ -125,7 +138,7 @@ namespace FastFolders.Core.Lifecycle
                             {
                                 Id = descriptor.FolderId,
                                 DisplayName = folderName,
-                                Style = FolderStyle.Windows,
+                                Style = FolderStyle.Custom,
                                 CreatedAt = DateTime.UtcNow
                             };
                             _db.UpsertFolder(folder);

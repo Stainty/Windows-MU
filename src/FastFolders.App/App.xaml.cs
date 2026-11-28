@@ -116,6 +116,7 @@ namespace FastFolders.App
             }
 
             _library = new LibraryManager(config.LibraryPath!);
+            _library.CleanupEmptyStorageDirectories();
             _library.Log($"[App] Приложение запущено (PID: {Environment.ProcessId}). Args: {string.Join(" ", e.Args)}");
 
             // 4. Register Shell Context Menu & ShellNew in Registry, and sync AutoStart
@@ -142,7 +143,42 @@ namespace FastFolders.App
             };
             _desktopWatcher.FolderDeleted += (id) =>
             {
-                Dispatcher.InvokeAsync(() => _hoverManager?.RefreshDesktopFolders());
+                Dispatcher.InvokeAsync(() =>
+                {
+                    _hoverManager?.RefreshDesktopFolders();
+                    try
+                    {
+                        string ico = Path.Combine(
+                            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                            "FastFolders", "Cache", "Icons", $"{id}.ico");
+                        if (File.Exists(ico)) File.Delete(ico);
+                    }
+                    catch { }
+                });
+            };
+            _desktopWatcher.FolderDeletedWithItems += (id, folderName, items) =>
+            {
+                Dispatcher.InvokeAsync(() =>
+                {
+                    if (_library == null) return;
+                    var res = WpfMessageBox.Show(
+                        $"FastFolder \"{folderName}\" удалён, но внутри находилось элементов: {items.Count}.\n\n" +
+                        "Удалить также эти файлы из библиотеки FastFolders (в Корзину Windows)?\n\n" +
+                        "• Да — удалить файлы в Корзину\n" +
+                        "• Нет — оставить файлы в библиотеке",
+                        "Удаление содержимого FastFolder",
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning);
+
+                    if (res == MessageBoxResult.Yes)
+                    {
+                        foreach (var item in items)
+                        {
+                            _library.Storage.DeleteItemSafely(item, out _);
+                        }
+                        _library.CleanupEmptyStorageDirectories();
+                    }
+                });
             };
             _desktopWatcher.Start();
 

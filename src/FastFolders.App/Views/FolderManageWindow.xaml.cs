@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using FastFolders.Core.Lifecycle;
 using FastFolders.Core.Models;
 using FastFolders.Core.Storage;
@@ -38,13 +39,29 @@ namespace FastFolders.App.Views
         const short FOF_ALLOWUNDO = 0x0040;
         const short FOF_NOCONFIRMATION = 0x0010;
 
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
         public FolderManageWindow(string filePath, LibraryManager library)
         {
             InitializeComponent();
+            SourceInitialized += (s, e) => EnableDarkFrame();
             _filePath = filePath;
             _library = library;
 
             LoadFolderData();
+        }
+
+        private void EnableDarkFrame()
+        {
+            try
+            {
+                IntPtr hwnd = new WindowInteropHelper(this).Handle;
+                int dark = 1;
+                DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
+                DwmSetWindowAttribute(hwnd, 19, ref dark, sizeof(int));
+            }
+            catch { }
         }
 
         private void LoadFolderData()
@@ -66,7 +83,7 @@ namespace FastFolders.App.Views
                 {
                     Id = descriptor.FolderId,
                     DisplayName = fileName,
-                    Style = FolderStyle.Windows,
+                    Style = FolderStyle.Custom,
                     CreatedAt = DateTime.UtcNow
                 };
                 _library.Database.UpsertFolder(_folder);
@@ -162,31 +179,69 @@ namespace FastFolders.App.Views
         {
             if (_folder == null) return;
 
-            var result = WpfMessageBox.Show(
-                $"Вы уверены, что хотите удалить FastFolder \"{_folder.DisplayName}\"?\n\n" +
-                $"Объект будет перемещен в Корзину Windows.\n" +
-                $"Все файлы останутся сохранены в вашей библиотеке FastFolders.",
-                "Подтверждение удаления",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
+            var items = _library.Database.GetItemsByFolderId(_folder.Id);
 
-            if (result == MessageBoxResult.Yes)
+            bool deleteFilesToo = false;
+            if (items.Count > 0)
             {
+                var result = WpfMessageBox.Show(
+                    $"FastFolder \"{_folder.DisplayName}\" содержит {items.Count} элемент(ов).\n\n" +
+                    "Удалить также все файлы этого контейнера из библиотеки FastFolders (в Корзину Windows)?\n\n" +
+                    "• Да — удалить FastFolder и все его файлы в Корзину\n" +
+                    "• Нет — удалить только FastFolder (файлы останутся в библиотеке)\n" +
+                    "• Отмена — не удалять",
+                    "Подтверждение удаления",
+                    MessageBoxButton.YesNoCancel,
+                    MessageBoxImage.Warning);
+
+                if (result == MessageBoxResult.Cancel) return;
+                deleteFilesToo = (result == MessageBoxResult.Yes);
+            }
+            else
+            {
+                var result = WpfMessageBox.Show(
+                    $"Вы уверены, что хотите удалить пустой FastFolder \"{_folder.DisplayName}\"?\n\n" +
+                    "Объект будет перемещён в Корзину Windows.",
+                    "Подтверждение удаления",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question);
+
+                if (result != MessageBoxResult.Yes) return;
+            }
+
+            try
+            {
+                if (deleteFilesToo)
+                {
+                    foreach (var item in items)
+                    {
+                        _library.Storage.DeleteItemSafely(item, out _);
+                    }
+                }
+
+                // Move .ffolder to Recycle Bin via SHFileOperation
+                SendToRecycleBin(_filePath);
+
+                // Delete folder entry, cached icon, and empty storage directories
+                _library.Database.DeleteFolder(_folder.Id);
+                _library.CleanupEmptyStorageDirectories();
+
                 try
                 {
-                    // Move to Recycle Bin via SHFileOperation
-                    SendToRecycleBin(_filePath);
-
-                    // Detach items in DB and delete folder entry
-                    _library.Database.DeleteFolder(_folder.Id);
-                    _library.Log($"[FolderManageWindow] Удален контейнер \"{_folder.DisplayName}\" ({_folder.Id}). Файлы сохранены в библиотеке.");
-
-                    Close();
+                    string ico = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "FastFolders", "Cache", "Icons", $"{_folder.Id}.ico");
+                    if (File.Exists(ico)) File.Delete(ico);
                 }
-                catch (Exception ex)
-                {
-                    WpfMessageBox.Show($"Ошибка удаления:\n{ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
-                }
+                catch { }
+
+                _library.Log($"[FolderManageWindow] Удален контейнер \"{_folder.DisplayName}\" ({_folder.Id}), deleteFilesToo={deleteFilesToo}.");
+
+                Close();
+            }
+            catch (Exception ex)
+            {
+                WpfMessageBox.Show($"Ошибка удаления:\n{ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 

@@ -96,6 +96,34 @@ namespace FastFolders.Core.Storage
             return "";
         }
 
+        public void CleanupEmptyStorageDirectories()
+        {
+            foreach (var baseDir in new[] { ObjectsDir, ShortcutsDir })
+            {
+                try
+                {
+                    if (!Directory.Exists(baseDir)) continue;
+                    foreach (var subDir in Directory.GetDirectories(baseDir))
+                    {
+                        try
+                        {
+                            if (Directory.GetFileSystemEntries(subDir).Length == 0)
+                            {
+                                var attrs = File.GetAttributes(subDir);
+                                if ((attrs & FileAttributes.ReadOnly) != 0)
+                                {
+                                    File.SetAttributes(subDir, attrs & ~FileAttributes.ReadOnly);
+                                }
+                                Directory.Delete(subDir, false);
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+            }
+        }
+
         public void Log(string message)
         {
             try

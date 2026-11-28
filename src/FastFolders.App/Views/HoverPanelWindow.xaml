@@ -8,7 +8,7 @@
         Topmost="True"
         ShowInTaskbar="False"
         ShowActivated="False"
-        Width="310"
+        Width="324"
         SizeToContent="Height"
         KeyDown="Window_KeyDown"
         PreviewMouseLeftButtonDown="Panel_PreviewMouseLeftButtonDown"
@@ -96,19 +96,81 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- Sleek External Floating ScrollBar Style -->
+        <Style x:Key="FloatingScrollThumbStyle" TargetType="Thumb">
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Border x:Name="ThumbBorder"
+                                Background="#6694A3B8"
+                                CornerRadius="3"
+                                Width="6"
+                                HorizontalAlignment="Center"/>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ThumbBorder" Property="Background" Value="#CC38BDF8"/>
+                            </Trigger>
+                            <Trigger Property="IsDragging" Value="True">
+                                <Setter TargetName="ThumbBorder" Property="Background" Value="#FF38BDF8"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="FloatingScrollBarStyle" TargetType="ScrollBar">
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Width" Value="10"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Border Background="#220B0F19" CornerRadius="4" Padding="1">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True" Width="8">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Style="{StaticResource FloatingScrollThumbStyle}"/>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False"/>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
-    <Border x:Name="PanelBorder"
-            Background="#EE1A1E26" 
-            BorderBrush="#4400A2FF" 
-            BorderThickness="1.5" 
-            CornerRadius="16" 
-            Padding="10" 
-            HorizontalAlignment="Stretch"
-            MaxHeight="420">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="310"/>
+            <ColumnDefinition Width="14"/>
+        </Grid.ColumnDefinitions>
 
-        <!-- Pure minimalist grid of items -->
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <Border x:Name="PanelBorder"
+                Grid.Column="0"
+                Background="#EE1A1E26" 
+                BorderBrush="#4400A2FF" 
+                BorderThickness="1.5" 
+                CornerRadius="16" 
+                Padding="10" 
+                HorizontalAlignment="Stretch"
+                MaxHeight="420">
+
+            <!-- Pure minimalist grid of items -->
+            <ScrollViewer x:Name="PanelScrollViewer"
+                          VerticalScrollBarVisibility="Hidden"
+                          HorizontalScrollBarVisibility="Disabled"
+                          ScrollChanged="PanelScrollViewer_ScrollChanged">
             <Grid>
                 <!-- Empty state -->
                 <TextBlock x:Name="TxtEmptyHint" 
@@ -191,4 +253,15 @@
             </Grid>
         </ScrollViewer>
     </Border>
+
+        <!-- Sleek external scrollbar to the right of the panel -->
+        <ScrollBar x:Name="ExternalScrollBar"
+                   Grid.Column="1"
+                   Orientation="Vertical"
+                   Style="{StaticResource FloatingScrollBarStyle}"
+                   Margin="4,14,0,14"
+                   Minimum="0"
+                   Visibility="Collapsed"
+                   ValueChanged="ExternalScrollBar_ValueChanged"/>
+    </Grid>
 </Window>

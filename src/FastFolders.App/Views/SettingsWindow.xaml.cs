@@ -1,7 +1,9 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using FastFolders.Core.Storage;
 using WpfMessageBox = System.Windows.MessageBox;
 
@@ -9,10 +11,26 @@ namespace FastFolders.App.Views
 {
     public partial class SettingsWindow : Window
     {
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
         public SettingsWindow()
         {
             InitializeComponent();
+            SourceInitialized += (s, e) => EnableDarkFrame();
             LoadCurrentSettings();
+        }
+
+        private void EnableDarkFrame()
+        {
+            try
+            {
+                IntPtr hwnd = new WindowInteropHelper(this).Handle;
+                int dark = 1;
+                DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
+                DwmSetWindowAttribute(hwnd, 19, ref dark, sizeof(int));
+            }
+            catch { }
         }
 
         private void LoadCurrentSettings()
