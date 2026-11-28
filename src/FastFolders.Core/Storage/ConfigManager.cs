@@ -11,11 +11,13 @@ namespace FastFolders.Core.Storage
         public string? LibraryPath { get; set; }
         public bool StartWithWindows { get; set; } = true;
         public bool HasShownStartupTip { get; set; } = false;
+        public int HoverFadeDurationMs { get; set; } = 0;
         public DateTime LastUpdated { get; set; } = DateTime.UtcNow;
     }
 
     public static class ConfigManager
     {
+        public static event Action<AppConfig>? ConfigSaved;
         private static readonly string ConfigDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "FastFolders");
@@ -57,6 +59,7 @@ namespace FastFolders.Core.Storage
                 File.WriteAllText(ConfigFilePath, json);
 
                 SyncAutoStart(config.StartWithWindows);
+                ConfigSaved?.Invoke(config);
             }
             catch (Exception ex)
             {

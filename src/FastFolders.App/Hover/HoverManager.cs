@@ -27,6 +27,7 @@ namespace FastFolders.App.Hover
         private DesktopItemInfo? _hoveredItem;
         private DateTime _hoverStartTime = DateTime.MinValue;
         private bool _isPanelShown = false;
+        private int _hoverFadeDurationMs = 0;
         private int _ticksSinceRefresh = 0;
 
         [DllImport("user32.dll")]
@@ -106,6 +107,9 @@ namespace FastFolders.App.Hover
                 Interval = TimeSpan.FromMilliseconds(40)
             };
             _timer.Tick += OnTimerTick;
+
+            _hoverFadeDurationMs = ConfigManager.LoadConfig().HoverFadeDurationMs;
+            ConfigManager.ConfigSaved += cfg => _hoverFadeDurationMs = cfg.HoverFadeDurationMs;
         }
 
         private void OnPanelFolderContentsChanged(string folderId)
@@ -353,7 +357,7 @@ namespace FastFolders.App.Hover
                 _library.Log($"[HoverManager] Открытие hover-панели для '{folderName}' ({iconInfo.FullPath}), элементов: {viewModels.Count}");
                 _panel.SetFolderData(desc.FolderId, folderName, style, viewModels);
                 _panel.PositionNear(iconInfo);
-                _panel.Show();
+                _panel.ShowWithAnimation(_hoverFadeDurationMs);
 
                 _isPanelShown = true;
             }

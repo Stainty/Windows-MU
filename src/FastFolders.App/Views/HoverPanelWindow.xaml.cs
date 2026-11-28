@@ -153,6 +153,31 @@ namespace FastFolders.App.Views
             TxtEmptyHint.Visibility = (Items.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
         }
 
+        public void ShowWithAnimation(int fadeDurationMs)
+        {
+            this.BeginAnimation(OpacityProperty, null);
+            if (fadeDurationMs <= 0)
+            {
+                this.Opacity = 1.0;
+                this.Show();
+                return;
+            }
+
+            this.Opacity = 0.0;
+            this.Show();
+            var anim = new System.Windows.Media.Animation.DoubleAnimation(
+                0.0,
+                1.0,
+                TimeSpan.FromMilliseconds(fadeDurationMs))
+            {
+                EasingFunction = new System.Windows.Media.Animation.CubicEase
+                {
+                    EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut
+                }
+            };
+            this.BeginAnimation(OpacityProperty, anim);
+        }
+
         private void PanelScrollViewer_ScrollChanged(object sender, System.Windows.Controls.ScrollChangedEventArgs e)
         {
             if (_isSyncingScroll) return;

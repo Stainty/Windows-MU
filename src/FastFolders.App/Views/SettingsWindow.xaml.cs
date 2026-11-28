@@ -33,21 +33,45 @@ namespace FastFolders.App.Views
             catch { }
         }
 
+        private bool _isLoadingSettings = false;
+
         private void LoadCurrentSettings()
         {
-            var config = ConfigManager.LoadConfig();
-            TxtCurrentPath.Text = string.IsNullOrEmpty(config.LibraryPath) ? "Не настроено" : config.LibraryPath;
-            ChkAutoStart.IsChecked = config.StartWithWindows;
+            _isLoadingSettings = true;
+            try
+            {
+                var config = ConfigManager.LoadConfig();
+                TxtCurrentPath.Text = string.IsNullOrEmpty(config.LibraryPath) ? "Не настроено" : config.LibraryPath;
+                ChkAutoStart.IsChecked = config.StartWithWindows;
 
-            if (LibraryManager.CheckLibraryAvailability(config.LibraryPath, out string err))
-            {
-                TxtStatus.Text = "Подключено и доступно";
-                TxtStatus.Foreground = System.Windows.Media.Brushes.LightGreen;
+                int targetMs = config.HoverFadeDurationMs;
+                foreach (System.Windows.Controls.ComboBoxItem item in CmbHoverAnimation.Items)
+                {
+                    if (int.TryParse(item.Tag?.ToString(), out int ms) && ms == targetMs)
+                    {
+                        CmbHoverAnimation.SelectedItem = item;
+                        break;
+                    }
+                }
+                if (CmbHoverAnimation.SelectedItem == null && CmbHoverAnimation.Items.Count > 0)
+                {
+                    CmbHoverAnimation.SelectedIndex = 0;
+                }
+
+                if (LibraryManager.CheckLibraryAvailability(config.LibraryPath, out string err))
+                {
+                    TxtStatus.Text = "Подключено и доступно";
+                    TxtStatus.Foreground = System.Windows.Media.Brushes.LightGreen;
+                }
+                else
+                {
+                    TxtStatus.Text = $"Недоступно ({err})";
+                    TxtStatus.Foreground = System.Windows.Media.Brushes.OrangeRed;
+                }
             }
-            else
+            finally
             {
-                TxtStatus.Text = $"Недоступно ({err})";
-                TxtStatus.Foreground = System.Windows.Media.Brushes.OrangeRed;
+                _isLoadingSettings = false;
             }
         }
 
@@ -102,9 +126,22 @@ namespace FastFolders.App.Views
 
         private void ChkAutoStart_Click(object sender, RoutedEventArgs e)
         {
+            if (_isLoadingSettings) return;
             var config = ConfigManager.LoadConfig();
             config.StartWithWindows = ChkAutoStart.IsChecked == true;
             ConfigManager.SaveConfig(config);
+        }
+
+        private void CmbHoverAnimation_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            if (_isLoadingSettings) return;
+            if (CmbHoverAnimation.SelectedItem is System.Windows.Controls.ComboBoxItem item &&
+                int.TryParse(item.Tag?.ToString(), out int ms))
+            {
+                var config = ConfigManager.LoadConfig();
+                config.HoverFadeDurationMs = ms;
+                ConfigManager.SaveConfig(config);
+            }
         }
 
         private void BtnOpenLogs_Click(object sender, RoutedEventArgs e)
