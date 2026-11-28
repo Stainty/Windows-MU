@@ -54,7 +54,18 @@ namespace FastFolders.App.Views
         public ObservableCollection<FolderItemViewModel> Items { get; } = new();
         public DesktopItemInfo CurrentIconInfo { get; private set; }
         public string CurrentFolderId { get; private set; } = "";
-        public bool IsInteracting { get; set; } = false;
+
+        // Счётчик активных взаимодействий (контекстное меню, модальный диалог, импорт).
+        // Пока он больше нуля, hover-панель не должна закрываться: иначе диалог остаётся
+        // без видимого владельца и пользователь его не видит.
+        private int _interactionDepth;
+        public bool IsInteracting => _interactionDepth > 0;
+
+        public void BeginInteraction() => _interactionDepth++;
+        public void EndInteraction()
+        {
+            if (_interactionDepth > 0) _interactionDepth--;
+        }
 
         private WpfPoint _dragStartPoint;
         private bool _isDragging = false;
@@ -765,15 +776,23 @@ namespace FastFolders.App.Views
         private bool PromptExecutableAction(string exePath)
         {
             string fileName = Path.GetFileName(exePath);
-            var result = System.Windows.MessageBox.Show(
-                $"Вы переносите исполняемый файл \"{fileName}\".\n\n" +
-                "Рекомендуется создать ярлык на программу, чтобы сохранить доступ к её файлам и зависимостям.\n\n" +
-                "Создать ярлык в FastFolder (Да) или переместить файл целиком (Нет)?",
-                "Импорт программы",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
 
-            return result == MessageBoxResult.Yes;
+            // Панель не должна исчезнуть, пока пользователь отвечает на вопрос импорта.
+            BeginInteraction();
+            try
+            {
+                return UiDialogs.Confirm(
+                    this,
+                    $"Вы переносите исполняемый файл \"{fileName}\".\n\n" +
+                    "Рекомендуется создать ярлык на программу, чтобы сохранить доступ к её файлам и зависимостям.\n\n" +
+                    "Создать ярлык в FastFolder (Да) или переместить файл целиком (Нет)?",
+                    "Импорт программы",
+                    defaultNo: false);
+            }
+            finally
+            {
+                EndInteraction();
+            }
         }
 
         [DllImport("shell32.dll", CharSet = CharSet.Auto)]
@@ -963,7 +982,7 @@ namespace FastFolders.App.Views
 
         private void ItemContextMenu_Opened(object sender, RoutedEventArgs e)
         {
-            IsInteracting = true;
+            BeginInteraction();
             if (sender is ContextMenu menu && menu.PlacementTarget is FrameworkElement el && el.DataContext is FolderItemViewModel item)
             {
                 if (!item.IsSelected)
@@ -977,7 +996,7 @@ namespace FastFolders.App.Views
 
         private void ItemContextMenu_Closed(object sender, RoutedEventArgs e)
         {
-            IsInteracting = false;
+            EndInteraction();
         }
 
         private void MenuItemOpen_Click(object sender, RoutedEventArgs e)
@@ -1038,21 +1057,14 @@ namespace FastFolders.App.Views
         {
             if (_library == null || items == null || items.Count == 0) return;
 
-            IsInteracting = true;
+            BeginInteraction();
             try
             {
                 string prompt = items.Count == 1
                     ? $"Вы уверены, что хотите удалить \"{items[0].DisplayName}\" из FastFolder?\n\nФайл будет перемещен в Корзину Windows."
                     : $"Вы уверены, что хотите удалить {items.Count} выбранных элементов из FastFolder?\n\nФайлы будут перемещены в Корзину Windows.";
 
-                var res = System.Windows.MessageBox.Show(
-                    this,
-                    prompt,
-                    "Подтверждение удаления",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Question);
-
-                if (res != MessageBoxResult.Yes) return;
+                if (!UiDialogs.Confirm(this, prompt, "Подтверждение удаления")) return;
 
                 bool anyRemoved = false;
                 foreach (var item in items)
@@ -1076,12 +1088,10 @@ namespace FastFolders.App.Views
                     }
                     else
                     {
-                        System.Windows.MessageBox.Show(
+                        UiDialogs.ShowError(
                             this,
                             $"Не удалось переместить \"{item.DisplayName}\" в Корзину Windows:\n{error}",
-                            "Ошибка удаления",
-                            MessageBoxButton.OK,
-                            MessageBoxImage.Error);
+                            "Ошибка удаления");
                     }
                 }
 
@@ -1093,7 +1103,7 @@ namespace FastFolders.App.Views
             }
             finally
             {
-                IsInteracting = false;
+                EndInteraction();
             }
         }
 
@@ -1126,38 +1136,34 @@ namespace FastFolders.App.Views
                 }
                 else
                 {
-                    IsInteracting = true;
+                    BeginInteraction();
                     try
                     {
-                        System.Windows.MessageBox.Show(
+                        UiDialogs.ShowWarning(
                             this,
                             $"Файл или каталог не найден:\n{item.TargetPath}",
-                            "Ошибка",
-                            MessageBoxButton.OK,
-                            MessageBoxImage.Warning);
+                            "Ошибка");
                     }
                     finally
                     {
-                        IsInteracting = false;
+                        EndInteraction();
                     }
                 }
             }
             catch (Exception ex)
             {
                 _library?.Log($"[HoverPanel] Ошибка запуска '{item.TargetPath}': {ex.Message}");
-                IsInteracting = true;
+                BeginInteraction();
                 try
                 {
-                    System.Windows.MessageBox.Show(
+                    UiDialogs.ShowError(
                         this,
                         $"Не удалось открыть элемент:\n{ex.Message}",
-                        "Ошибка",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Error);
+                        "Ошибка");
                 }
                 finally
                 {
-                    IsInteracting = false;
+                    EndInteraction();
                 }
             }
         }

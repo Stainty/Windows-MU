@@ -1,11 +1,10 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using FastFolders.Core.Storage;
-using WpfMessageBox = System.Windows.MessageBox;
 
 namespace FastFolders.App.Views
 {
@@ -102,11 +101,11 @@ namespace FastFolders.App.Views
                     ConfigManager.SaveConfig(config);
 
                     LoadCurrentSettings();
-                    WpfMessageBox.Show("Расположение библиотеки успешно обновлено!", "Настройки", MessageBoxButton.OK, MessageBoxImage.Information);
+                    UiDialogs.ShowInfo(this, "Расположение библиотеки успешно обновлено!", "Настройки");
                 }
                 catch (Exception ex)
                 {
-                    WpfMessageBox.Show($"Ошибка инициализации библиотеки:\n{ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+                    UiDialogs.ShowError(this, $"Ошибка инициализации библиотеки:\n{ex.Message}", "Ошибка");
                 }
             }
         }
@@ -120,7 +119,7 @@ namespace FastFolders.App.Views
             }
             else
             {
-                WpfMessageBox.Show("Папка библиотеки недоступна.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Warning);
+                UiDialogs.ShowWarning(this, "Папка библиотеки недоступна.", "Внимание");
             }
         }
 

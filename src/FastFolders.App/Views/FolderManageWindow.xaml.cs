@@ -6,7 +6,6 @@ using System.Windows.Interop;
 using FastFolders.Core.Lifecycle;
 using FastFolders.Core.Models;
 using FastFolders.Core.Storage;
-using WpfMessageBox = System.Windows.MessageBox;
 
 namespace FastFolders.App.Views
 {
@@ -68,7 +67,7 @@ namespace FastFolders.App.Views
         {
             if (!File.Exists(_filePath))
             {
-                WpfMessageBox.Show($"Файл не найден:\n{_filePath}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+                UiDialogs.ShowError(this, $"Файл не найден:\n{_filePath}", "Ошибка");
                 Close();
                 return;
             }
@@ -131,7 +130,7 @@ namespace FastFolders.App.Views
 
             if (File.Exists(newPath))
             {
-                WpfMessageBox.Show("Файл с таким именем уже существует на рабочем столе.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Warning);
+                UiDialogs.ShowWarning(this, "Файл с таким именем уже существует на рабочем столе.", "Внимание");
                 return;
             }
 
@@ -144,11 +143,11 @@ namespace FastFolders.App.Views
                 _library.Database.UpdateFolderDisplayName(_folder.Id, newName);
 
                 TxtTitle.Text = $"FastFolder: {newName}";
-                WpfMessageBox.Show($"FastFolder успешно переименован в \"{newName}\"!", "Переименование", MessageBoxButton.OK, MessageBoxImage.Information);
+                UiDialogs.ShowInfo(this, $"FastFolder успешно переименован в \"{newName}\"!", "Переименование");
             }
             catch (Exception ex)
             {
-                WpfMessageBox.Show($"Не удалось переименовать файл:\n{ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+                UiDialogs.ShowError(this, $"Не удалось переименовать файл:\n{ex.Message}", "Ошибка");
             }
         }
 
@@ -184,29 +183,27 @@ namespace FastFolders.App.Views
             bool deleteFilesToo = false;
             if (items.Count > 0)
             {
-                var result = WpfMessageBox.Show(
+                var result = UiDialogs.ConfirmYesNoCancel(
+                    this,
                     $"FastFolder \"{_folder.DisplayName}\" содержит {items.Count} элемент(ов).\n\n" +
                     "Удалить также все файлы этого контейнера из библиотеки FastFolders (в Корзину Windows)?\n\n" +
                     "• Да — удалить FastFolder и все его файлы в Корзину\n" +
                     "• Нет — удалить только FastFolder (файлы останутся в библиотеке)\n" +
                     "• Отмена — не удалять",
-                    "Подтверждение удаления",
-                    MessageBoxButton.YesNoCancel,
-                    MessageBoxImage.Warning);
+                    "Подтверждение удаления");
 
-                if (result == MessageBoxResult.Cancel) return;
-                deleteFilesToo = (result == MessageBoxResult.Yes);
+                if (result == UiDialogs.Choice.Cancel) return;
+                deleteFilesToo = (result == UiDialogs.Choice.Yes);
             }
             else
             {
-                var result = WpfMessageBox.Show(
+                bool confirmEmpty = UiDialogs.Confirm(
+                    this,
                     $"Вы уверены, что хотите удалить пустой FastFolder \"{_folder.DisplayName}\"?\n\n" +
                     "Объект будет перемещён в Корзину Windows.",
-                    "Подтверждение удаления",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Question);
+                    "Подтверждение удаления");
 
-                if (result != MessageBoxResult.Yes) return;
+                if (!confirmEmpty) return;
             }
 
             try
@@ -241,7 +238,7 @@ namespace FastFolders.App.Views
             }
             catch (Exception ex)
             {
-                WpfMessageBox.Show($"Ошибка удаления:\n{ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+                UiDialogs.ShowError(this, $"Ошибка удаления:\n{ex.Message}", "Ошибка");
             }
         }
 
@@ -289,18 +286,17 @@ namespace FastFolders.App.Views
         {
             if (_folder == null || ListItems.SelectedItem is not ItemModel selectedItem) return;
 
-            var res = WpfMessageBox.Show(
+            bool confirmDelete = UiDialogs.Confirm(
+                this,
                 $"Удалить элемент \"{selectedItem.DisplayName}\" из FastFolder?\n\nФайл будет перемещен в Корзину Windows.",
-                "Подтверждение удаления",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
+                "Подтверждение удаления");
 
-            if (res == MessageBoxResult.Yes)
+            if (confirmDelete)
             {
                 bool success = _library.Storage.DeleteItemSafely(selectedItem, out string? error);
                 if (!success)
                 {
-                    WpfMessageBox.Show($"Ошибка удаления:\n{error}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+                    UiDialogs.ShowError(this, $"Ошибка удаления:\n{error}", "Ошибка");
                     return;
                 }
 

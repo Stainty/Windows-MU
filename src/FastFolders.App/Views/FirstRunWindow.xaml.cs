@@ -1,8 +1,7 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Windows;
 using FastFolders.Core.Storage;
-using WpfMessageBox = System.Windows.MessageBox;
 
 namespace FastFolders.App.Views
 {
@@ -46,7 +45,7 @@ namespace FastFolders.App.Views
             string chosenPath = TxtPath.Text.Trim();
             if (string.IsNullOrWhiteSpace(chosenPath))
             {
-                WpfMessageBox.Show("Пожалуйста, укажите путь к папке библиотеки.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Warning);
+                UiDialogs.ShowWarning(this, "Пожалуйста, укажите путь к папке библиотеки.", "Внимание");
                 return;
             }
 
@@ -65,7 +64,7 @@ namespace FastFolders.App.Views
             }
             catch (Exception ex)
             {
-                WpfMessageBox.Show($"Не удалось создать библиотеку в указанном месте:\n{ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+                UiDialogs.ShowError(this, $"Не удалось создать библиотеку в указанном месте:\n{ex.Message}", "Ошибка");
             }
         }
 

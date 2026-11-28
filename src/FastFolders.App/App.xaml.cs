@@ -9,7 +9,6 @@ using FastFolders.Core.IPC;
 using FastFolders.Core.Lifecycle;
 using FastFolders.Core.Models;
 using FastFolders.Core.Storage;
-using WpfMessageBox = System.Windows.MessageBox;
 
 namespace FastFolders.App
 {
@@ -61,11 +60,10 @@ namespace FastFolders.App
                     return;
                 }
 
-                WpfMessageBox.Show(
+                UiDialogs.ShowInfo(
+                    null,
                     "FastFolders уже запущен и работает в системном трее (возле часов Windows).",
-                    "FastFolders",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Information);
+                    "FastFolders");
 
                 Shutdown(0);
                 return;
@@ -91,13 +89,13 @@ namespace FastFolders.App
                 // Verify availability (disk disconnected / read-only)
                 while (!LibraryManager.CheckLibraryAvailability(config.LibraryPath, out string error))
                 {
-                    var choice = WpfMessageBox.Show(
+                    bool retryLibrary = UiDialogs.Confirm(
+                        null,
                         $"Библиотека FastFolders недоступна:\n{error}\n\nПовторить попытку подключения? (Нажмите \"Да\" для повтора, \"Нет\" для выбора другой папки)",
                         "Библиотека недоступна",
-                        MessageBoxButton.YesNo,
-                        MessageBoxImage.Warning);
+                        defaultNo: false);
 
-                    if (choice == MessageBoxResult.Yes)
+                    if (retryLibrary)
                     {
                         continue;
                     }
@@ -161,16 +159,15 @@ namespace FastFolders.App
                 Dispatcher.InvokeAsync(() =>
                 {
                     if (_library == null) return;
-                    var res = WpfMessageBox.Show(
+                    bool deleteFilesToo = UiDialogs.Confirm(
+                        null,
                         $"FastFolder \"{folderName}\" удалён, но внутри находилось элементов: {items.Count}.\n\n" +
                         "Удалить также эти файлы из библиотеки FastFolders (в Корзину Windows)?\n\n" +
                         "• Да — удалить файлы в Корзину\n" +
                         "• Нет — оставить файлы в библиотеке",
-                        "Удаление содержимого FastFolder",
-                        MessageBoxButton.YesNo,
-                        MessageBoxImage.Warning);
+                        "Удаление содержимого FastFolder");
 
-                    if (res == MessageBoxResult.Yes)
+                    if (deleteFilesToo)
                     {
                         foreach (var item in items)
                         {
@@ -354,15 +351,13 @@ namespace FastFolders.App
         private bool PromptExecutableAction(string exePath)
         {
             string fileName = Path.GetFileName(exePath);
-            var result = WpfMessageBox.Show(
+            return UiDialogs.Confirm(
+                null,
                 $"Вы переносите исполняемый файл \"{fileName}\".\n\n" +
                 "Рекомендуется создать ярлык на программу, чтобы сохранить доступ к её файлам и библиотекам.\n\n" +
                 "Создать ярлык в FastFolder (Да) или переместить файл целиком (Нет)?",
                 "Импорт программы",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
-
-            return result == MessageBoxResult.Yes;
+                defaultNo: false);
         }
 
         private void OpenFolderManageWindow(string filePath)
@@ -455,7 +450,7 @@ namespace FastFolders.App
             DispatcherUnhandledException += (s, args) =>
             {
                 LogError("DispatcherUnhandledException", args.Exception);
-                WpfMessageBox.Show($"Ошибка приложения:\n{args.Exception.Message}", "FastFolders Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                UiDialogs.ShowError(null, $"Ошибка приложения:\n{args.Exception.Message}", "FastFolders Error");
                 args.Handled = true;
             };
 
@@ -464,7 +459,7 @@ namespace FastFolders.App
                 if (args.ExceptionObject is Exception ex)
                 {
                     LogError("UnhandledException", ex);
-                    WpfMessageBox.Show($"Критическая ошибка:\n{ex.Message}", "FastFolders Fatal", MessageBoxButton.OK, MessageBoxImage.Error);
+                    UiDialogs.ShowError(null, $"Критическая ошибка:\n{ex.Message}", "FastFolders Fatal");
                 }
             };
         }
