@@ -84,26 +84,7 @@ namespace FastFolders.Core.Lifecycle
                 {
                     if (!currentDesktopFiles.ContainsKey(kvp.Key) && !File.Exists(kvp.Key))
                     {
-                        string deletedPath = kvp.Key;
-                        string folderId = kvp.Value;
-
-                        _pathToId.TryRemove(deletedPath, out _);
-                        _idToPath.TryRemove(folderId, out _);
-
-                        var folderRecord = _db.GetFolderById(folderId);
-                        string folderName = folderRecord?.DisplayName ?? Path.GetFileNameWithoutExtension(deletedPath);
-                        var items = _db.GetItemsByFolderId(folderId);
-
-                        _db.DeleteFolder(folderId);
-                        _library.CleanupEmptyStorageDirectories();
-
-                        _library.Log($"[DesktopWatcher] Контейнер удален с рабочего стола: '{deletedPath}' ({folderId}), элементов было: {items.Count}.");
-                        FolderDeleted?.Invoke(folderId);
-
-                        if (items.Count > 0)
-                        {
-                            FolderDeletedWithItems?.Invoke(folderId, folderName, items);
-                        }
+                        HandleRemovedContainer(kvp.Key, kvp.Value);
                     }
                 }
             }
@@ -239,18 +220,36 @@ namespace FastFolders.Core.Lifecycle
             try
             {
                 string deletedPath = e.FullPath;
-                if (_pathToId.TryRemove(deletedPath, out string? folderId))
+                if (_pathToId.TryGetValue(deletedPath, out string? folderId))
                 {
-                    _idToPath.TryRemove(folderId, out _);
-                    _db.DeleteFolder(folderId);
-
-                    _library.Log($"[DesktopWatcher] Удален контейнер с рабочего стола: '{deletedPath}' ({folderId}). Содержимое сохранено в библиотеке.");
-                    FolderDeleted?.Invoke(folderId);
+                    HandleRemovedContainer(deletedPath, folderId);
                 }
             }
             catch (Exception ex)
             {
                 _library.Log($"[DesktopWatcher] OnFileDeleted ex: {ex.Message}");
+            }
+        }
+
+        private void HandleRemovedContainer(string deletedPath, string folderId)
+        {
+            // Ensure we only handle removal once even if FileSystemWatcher and ScanAndSyncDesktop race
+            if (!_pathToId.TryRemove(deletedPath, out _)) return;
+            _idToPath.TryRemove(folderId, out _);
+
+            var folderRecord = _db.GetFolderById(folderId);
+            string folderName = folderRecord?.DisplayName ?? Path.GetFileNameWithoutExtension(deletedPath);
+            var items = _db.GetItemsByFolderId(folderId);
+
+            _db.DeleteFolder(folderId);
+            _library.CleanupEmptyStorageDirectories();
+
+            _library.Log($"[DesktopWatcher] Контейнер удален с рабочего стола: '{deletedPath}' ({folderId}), элементов было: {items.Count}.");
+            FolderDeleted?.Invoke(folderId);
+
+            if (items.Count > 0)
+            {
+                FolderDeletedWithItems?.Invoke(folderId, folderName, items);
             }
         }
 
