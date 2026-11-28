@@ -65,6 +65,7 @@ namespace FastFolders.App.Views
         private IDropTargetHelper? _dropHelper;
         private bool _isDragInWindow = false;
         private IntPtr _windowHwnd = IntPtr.Zero;
+        private int _showSessionId = 0;
 
         [DllImport("user32.dll")]
         static extern bool GetCursorPos(out POINT lpPoint);
@@ -142,40 +143,65 @@ namespace FastFolders.App.Views
                 PanelBorder.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(100, 0, 162, 255));
             }
 
+            ItemsList.ItemsSource = null;
             Items.Clear();
             foreach (var item in items)
             {
                 item.IsSelected = false;
                 Items.Add(item);
             }
+            ItemsList.ItemsSource = Items;
             _lastAnchorItem = null;
 
             TxtEmptyHint.Visibility = (Items.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
+            PanelScrollViewer.ScrollToTop();
+        }
+
+        public void HidePanel()
+        {
+            _showSessionId++;
+            this.BeginAnimation(OpacityProperty, null);
+            this.Opacity = 0.0;
+            this.Hide();
         }
 
         public void ShowWithAnimation(int fadeDurationMs)
         {
+            int sessionId = ++_showSessionId;
             this.BeginAnimation(OpacityProperty, null);
+
             if (fadeDurationMs <= 0)
             {
                 this.Opacity = 1.0;
                 this.Show();
+                this.UpdateLayout();
                 return;
             }
 
+            // Show completely transparent first and finish layout/scrollbars before fading in
             this.Opacity = 0.0;
             this.Show();
-            var anim = new System.Windows.Media.Animation.DoubleAnimation(
-                0.0,
-                1.0,
-                TimeSpan.FromMilliseconds(fadeDurationMs))
+            this.UpdateLayout();
+
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, new Action(() =>
             {
-                EasingFunction = new System.Windows.Media.Animation.CubicEase
+                if (sessionId != _showSessionId || !this.IsVisible)
                 {
-                    EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut
+                    return;
                 }
-            };
-            this.BeginAnimation(OpacityProperty, anim);
+
+                var anim = new System.Windows.Media.Animation.DoubleAnimation(
+                    0.0,
+                    1.0,
+                    TimeSpan.FromMilliseconds(fadeDurationMs))
+                {
+                    EasingFunction = new System.Windows.Media.Animation.CubicEase
+                    {
+                        EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut
+                    }
+                };
+                this.BeginAnimation(OpacityProperty, anim);
+            }));
         }
 
         private void PanelScrollViewer_ScrollChanged(object sender, System.Windows.Controls.ScrollChangedEventArgs e)
@@ -276,10 +302,10 @@ namespace FastFolders.App.Views
         {
             CurrentIconInfo = iconInfo;
 
-            // Ensure dimensions measured
-            Measure(new System.Windows.Size(310, double.PositiveInfinity));
-            double panelW = this.ActualWidth > 0 ? this.ActualWidth : (this.Width > 0 ? this.Width : 310);
-            double panelH = this.ActualHeight > 0 ? this.ActualHeight : (DesiredSize.Height > 0 ? DesiredSize.Height : 240);
+            // Ensure dimensions measured for current items (do not reuse stale ActualHeight from previous folder)
+            Measure(new System.Windows.Size(324, double.PositiveInfinity));
+            double panelW = this.Width > 0 ? this.Width : 324;
+            double panelH = DesiredSize.Height > 0 ? DesiredSize.Height : 240;
 
             // Get monitor info
             POINT iconCenter = new POINT

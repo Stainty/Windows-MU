@@ -29,6 +29,7 @@ namespace FastFolders.App.Hover
         private bool _isPanelShown = false;
         private int _hoverFadeDurationMs = 0;
         private int _ticksSinceRefresh = 0;
+        private static readonly Dictionary<string, (long Ticks, BitmapSource? Icon)> _iconCache = new(StringComparer.OrdinalIgnoreCase);
 
         [DllImport("user32.dll")]
         static extern bool GetCursorPos(out POINT lpPoint);
@@ -249,7 +250,7 @@ namespace FastFolders.App.Hover
 
                 if (otherFolder.HasValue)
                 {
-                    _panel.Hide();
+                    _panel.HidePanel();
                     _isPanelShown = false;
                     _hoveredItem = otherFolder.Value;
                     _hoverStartTime = DateTime.UtcNow;
@@ -261,7 +262,7 @@ namespace FastFolders.App.Hover
                 // OR if another window is covering the cursor (e.g. user Alt-Tabbed or moved to another app)
                 if (!_panel.IsCursorInsideUnion(pt.x, pt.y) || !IsCursorOverPanelOrDesktop(pt))
                 {
-                    _panel.Hide();
+                    _panel.HidePanel();
                     _isPanelShown = false;
                     _hoveredItem = null;
                     _hoverStartTime = DateTime.MinValue;
@@ -373,6 +374,15 @@ namespace FastFolders.App.Hover
             {
                 if (string.IsNullOrEmpty(path)) return null;
 
+                long ticks = File.Exists(path)
+                    ? File.GetLastWriteTimeUtc(path).Ticks
+                    : (Directory.Exists(path) ? Directory.GetLastWriteTimeUtc(path).Ticks : 0);
+
+                if (_iconCache.TryGetValue(path, out var cached) && cached.Ticks == ticks)
+                {
+                    return cached.Icon;
+                }
+
                 SHFILEINFO shfi = new SHFILEINFO();
                 IntPtr hIcon = SHGetFileInfo(
                     path,
@@ -389,6 +399,12 @@ namespace FastFolders.App.Hover
                         BitmapSizeOptions.FromEmptyOptions());
                     DestroyIcon(shfi.hIcon);
                     img.Freeze();
+
+                    if (_iconCache.Count > 500)
+                    {
+                        _iconCache.Clear();
+                    }
+                    _iconCache[path] = (ticks, img);
                     return img;
                 }
             }

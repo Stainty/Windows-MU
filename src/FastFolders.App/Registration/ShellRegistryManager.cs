@@ -282,6 +282,14 @@ namespace FastFolders.App.Registration
                         using var styleCmd = styleKey.CreateSubKey("command");
                         styleCmd.SetValue("", $"\"{exePath}\" --toggle-style \"%1\"");
                     }
+
+                    // Settings verb (Настройки FastFolders)
+                    using (var settingsKey = shellKey.CreateSubKey("settings"))
+                    {
+                        settingsKey.SetValue("", "Настройки FastFolders");
+                        using var settingsCmd = settingsKey.CreateSubKey("command");
+                        settingsCmd.SetValue("", $"\"{exePath}\" --settings");
+                    }
                 }
 
                 // 4. SystemFileAssociations\.ffolder

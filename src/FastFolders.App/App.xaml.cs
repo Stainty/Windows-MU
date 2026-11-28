@@ -247,6 +247,10 @@ namespace FastFolders.App
             {
                 ToggleFolderStyle(path);
             }
+            else if (command == "SETTINGS")
+            {
+                _trayManager?.OpenSettings();
+            }
             else if (command == "IMPORT")
             {
                 var parts = path.Split('|');
