@@ -66,8 +66,15 @@ namespace FastFolders.App.Views
         private bool _isDragInWindow = false;
         private IntPtr _windowHwnd = IntPtr.Zero;
         private int _showSessionId = 0;
-        private double _targetLeft = 0;
-        private double _targetTop = 0;
+
+        [DllImport("dwmapi.dll")]
+        static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        [DllImport("dwmapi.dll")]
+        static extern int DwmFlush();
+
+        const int DWMWA_TRANSITIONS_FORCEDISABLED = 3;
+        const int DWMWA_CLOAK = 13;
 
         [DllImport("user32.dll")]
         static extern bool GetCursorPos(out POINT lpPoint);
@@ -127,6 +134,13 @@ namespace FastFolders.App.Views
 
             try
             {
+                int disableTransitions = 1;
+                DwmSetWindowAttribute(_windowHwnd, DWMWA_TRANSITIONS_FORCEDISABLED, ref disableTransitions, sizeof(int));
+            }
+            catch { }
+
+            try
+            {
                 _dropHelper = (IDropTargetHelper)new DragDropHelper();
             }
             catch { }
@@ -159,49 +173,69 @@ namespace FastFolders.App.Views
             PanelScrollViewer.ScrollToTop();
         }
 
+        private bool SetCloaked(bool cloaked)
+        {
+            if (_windowHwnd == IntPtr.Zero) return false;
+            try
+            {
+                int val = cloaked ? 1 : 0;
+                return DwmSetWindowAttribute(_windowHwnd, DWMWA_CLOAK, ref val, sizeof(int)) == 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public void HidePanel()
         {
             _showSessionId++;
-            this.BeginAnimation(OpacityProperty, null);
-            this.Opacity = 0.0;
+            SetCloaked(true);
+            RootGrid.BeginAnimation(OpacityProperty, null);
+            RootGrid.Opacity = 0.0;
+            RootGrid.CacheMode = null;
+            ItemsList.ItemsSource = null;
+            Items.Clear();
             this.Hide();
         }
 
         public void ShowWithAnimation(int fadeDurationMs)
         {
             int sessionId = ++_showSessionId;
-            this.BeginAnimation(OpacityProperty, null);
+            RootGrid.BeginAnimation(OpacityProperty, null);
+            this.Opacity = 1.0;
 
-            // Show off-screen with Opacity=0 first so DWM never flashes the stale surface from a previous folder
-            this.Opacity = 0.0;
-            this.Left = -32000;
-            this.Top = -32000;
+            bool cloaked = SetCloaked(true);
+            RootGrid.Opacity = (fadeDurationMs <= 0 && cloaked) ? 1.0 : 0.0;
+
+            if (fadeDurationMs > 0)
+            {
+                RootGrid.CacheMode ??= new BitmapCache { EnableClearType = true };
+            }
+            else
+            {
+                RootGrid.CacheMode = null;
+            }
+
             this.Show();
             this.UpdateLayout();
+            PositionNear(CurrentIconInfo);
 
-            EventHandler? onRendering = null;
-            int renderTicks = 0;
-            onRendering = (s, e) =>
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
             {
                 if (sessionId != _showSessionId || !this.IsVisible)
                 {
-                    CompositionTarget.Rendering -= onRendering;
                     return;
                 }
 
-                renderTicks++;
-                if (renderTicks < 2)
-                {
-                    return;
-                }
+                try { DwmFlush(); } catch { }
 
-                CompositionTarget.Rendering -= onRendering;
-                this.Left = _targetLeft;
-                this.Top = _targetTop;
+                SetCloaked(false);
 
                 if (fadeDurationMs <= 0)
                 {
-                    this.Opacity = 1.0;
+                    RootGrid.Opacity = 1.0;
+                    RootGrid.CacheMode = null;
                     return;
                 }
 
@@ -215,10 +249,15 @@ namespace FastFolders.App.Views
                         EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut
                     }
                 };
-                this.BeginAnimation(OpacityProperty, anim);
-            };
-
-            CompositionTarget.Rendering += onRendering;
+                anim.Completed += (_, _) =>
+                {
+                    if (sessionId == _showSessionId)
+                    {
+                        RootGrid.CacheMode = null;
+                    }
+                };
+                RootGrid.BeginAnimation(OpacityProperty, anim);
+            }));
         }
 
         private void PanelScrollViewer_ScrollChanged(object sender, System.Windows.Controls.ScrollChangedEventArgs e)
@@ -319,10 +358,10 @@ namespace FastFolders.App.Views
         {
             CurrentIconInfo = iconInfo;
 
-            // Ensure dimensions measured for current items (do not reuse stale ActualHeight from previous folder)
+            // Ensure dimensions measured for current items
             Measure(new System.Windows.Size(324, double.PositiveInfinity));
-            double panelW = this.Width > 0 ? this.Width : 324;
-            double panelH = DesiredSize.Height > 0 ? DesiredSize.Height : 240;
+            double panelW = (this.IsVisible && this.ActualWidth > 0) ? this.ActualWidth : (this.Width > 0 ? this.Width : 324);
+            double panelH = (this.IsVisible && this.ActualHeight > 0) ? this.ActualHeight : (DesiredSize.Height > 0 ? DesiredSize.Height : 240);
 
             // Get monitor info
             POINT iconCenter = new POINT
@@ -363,14 +402,8 @@ namespace FastFolders.App.Views
                 targetY = work.top + 10;
             }
 
-            _targetLeft = targetX;
-            _targetTop = targetY;
-
-            if (this.IsVisible)
-            {
-                this.Left = targetX;
-                this.Top = targetY;
-            }
+            this.Left = targetX;
+            this.Top = targetY;
         }
 
         public bool IsCursorInsideUnion(int screenX, int screenY)
@@ -385,9 +418,9 @@ namespace FastFolders.App.Views
                 return true;
             }
 
-            // 2. Panel rectangle with margin (use _targetLeft/_targetTop while off-screen during pre-render)
-            double pLeft = (this.IsVisible && this.Left > -10000) ? this.Left : _targetLeft;
-            double pTop = (this.IsVisible && this.Top > -10000) ? this.Top : _targetTop;
+            // 2. Panel rectangle with margin
+            double pLeft = this.Left;
+            double pTop = this.Top;
             double pW = this.ActualWidth > 0 ? this.ActualWidth : (this.Width > 0 ? this.Width : 310);
             double pH = this.ActualHeight > 0 ? this.ActualHeight : (this.DesiredSize.Height > 0 ? this.DesiredSize.Height : 240);
             double pRight = pLeft + pW;
