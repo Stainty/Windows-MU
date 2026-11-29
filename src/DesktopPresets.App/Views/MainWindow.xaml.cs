@@ -573,4 +573,12 @@ public partial class MainWindow : Window
     {
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
     }
+
+    private void OnWindowStateChanged(object sender, EventArgs e)
+    {
+        RootBorder.Margin = WindowState == WindowState.Maximized
+            ? new Thickness(7)
+            : new Thickness(0);
+        MaximizeIcon.Text = WindowState == WindowState.Maximized ? "🗗" : "🗖";
+    }
 }

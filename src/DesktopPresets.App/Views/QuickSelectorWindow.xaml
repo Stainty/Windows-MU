@@ -40,6 +40,7 @@
                         Content="✕"
                         Width="30"
                         Height="30"
+                        MinHeight="0"
                         Padding="0"
                         FontSize="13"
                         Foreground="#CBD5E1"

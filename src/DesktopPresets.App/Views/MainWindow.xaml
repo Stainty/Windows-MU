@@ -3,14 +3,15 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Desktop Presets"
         Icon="pack://application:,,,/Assets/app.ico"
-        Width="940"
-        Height="580"
-        MinWidth="760"
-        MinHeight="460"
+        Width="960"
+        Height="600"
+        MinWidth="780"
+        MinHeight="480"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource ThemeWindowBackgroundBrush}"
         Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-        FontFamily="{StaticResource AppFont}">
+        FontFamily="{StaticResource AppFont}"
+        StateChanged="OnWindowStateChanged">
 
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="32"
@@ -20,7 +21,8 @@
                       UseAeroCaptionButtons="False"/>
     </WindowChrome.WindowChrome>
 
-    <Border BorderBrush="{DynamicResource ThemeCardBorderBrush}"
+    <Border x:Name="RootBorder"
+            BorderBrush="{DynamicResource ThemeCardBorderBrush}"
             BorderThickness="1"
             Background="{DynamicResource ThemeWindowBackgroundBrush}">
         <Grid>
@@ -41,14 +43,14 @@
                 <StackPanel Grid.Column="1" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
                     <Button Click="OnMinimizeWindowClick" Style="{StaticResource CaptionButtonStyle}" Content="—" ToolTip="Свернуть"/>
                     <Button Click="OnMaximizeWindowClick" Style="{StaticResource CaptionButtonStyle}" ToolTip="Развернуть">
-                        <TextBlock Text="🗖" FontSize="10"/>
+                        <TextBlock x:Name="MaximizeIcon" Text="🗖" FontSize="10"/>
                     </Button>
                     <Button Click="OnHideToTrayClick" Style="{StaticResource CloseCaptionButtonStyle}" Content="✕" ToolTip="Свернуть в трей"/>
                 </StackPanel>
             </Grid>
 
             <!-- Main Content -->
-            <Grid Grid.Row="1" Margin="18,6,18,16">
+            <Grid Grid.Row="1" Margin="18,8,18,18">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
@@ -59,68 +61,95 @@
                 <DockPanel Grid.Row="0" Margin="0,0,0,14" LastChildFill="False">
                     <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
                         <Image Source="pack://application:,,,/Assets/icon.png"
-                               Width="24"
-                               Height="24"
-                               Margin="0,0,10,0"
+                               Width="28"
+                               Height="28"
+                               Margin="0,0,12,0"
                                RenderOptions.BitmapScalingMode="HighQuality"/>
-                        <StackPanel>
+                        <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="Desktop Presets"
                                        FontSize="17"
                                        FontWeight="Bold"
                                        Foreground="{DynamicResource ThemeTextPrimaryBrush}"/>
                             <TextBlock Text="Управление рабочими пространствами и действиями запуска"
-                                       FontSize="11.5"
-                                       Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
+                                       FontSize="12"
+                                       Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                       Margin="0,1,0,0"/>
                         </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="Создать из рабочего стола"
+                                Margin="0,0,8,0"
+                                Click="OnCreateSnapshotClick"/>
+                        <Button Content="Быстрый селектор"
+                                Margin="0,0,8,0"
+                                Click="OnOpenQuickSelectorClick"/>
+                        <Button Content="Настройки"
+                                Click="OnSettingsClick"/>
                     </StackPanel>
                 </DockPanel>
 
                 <!-- Content Grid -->
                 <Grid Grid.Row="1">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="270"/>
+                        <ColumnDefinition Width="284"/>
                         <ColumnDefinition Width="12"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
 
                     <!-- Список пресетов -->
-                    <Border Grid.Column="0" Style="{StaticResource CardStyle}" Padding="12">
+                    <Border Grid.Column="0" Style="{StaticResource CardStyle}">
                         <DockPanel>
                             <TextBlock DockPanel.Dock="Top"
                                        Text="Пресеты"
-                                       FontSize="13"
+                                       FontSize="13.5"
                                        FontWeight="Bold"
                                        Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                                       Margin="0,0,0,8"/>
+                                       Margin="0,0,0,10"/>
 
-                            <WrapPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
-                                <Button Content="Создать пустой"
-                                        Margin="0,0,6,6"
+                            <!-- Симметричная сетка 2x2 без лишних отступов по краям -->
+                            <Grid DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="8"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <Button Grid.Row="0" Grid.Column="0"
+                                        Content="Создать"
+                                        Padding="8,6"
                                         Click="OnCreateEmptyClick"/>
                                 <Button x:Name="RenameButton"
+                                        Grid.Row="0" Grid.Column="2"
                                         Content="Переименовать"
-                                        Margin="0,0,6,6"
+                                        Padding="8,6"
                                         Click="OnRenameClick"/>
                                 <Button x:Name="DuplicateButton"
+                                        Grid.Row="2" Grid.Column="0"
                                         Content="Дублировать"
-                                        Margin="0,0,6,6"
+                                        Padding="8,6"
                                         Click="OnDuplicateClick"/>
                                 <Button x:Name="DeleteButton"
+                                        Grid.Row="2" Grid.Column="2"
                                         Content="Удалить"
-                                        Margin="0,0,0,6"
+                                        Padding="8,6"
                                         Click="OnDeleteClick"/>
-                            </WrapPanel>
+                            </Grid>
 
                             <ListBox x:Name="PresetsListBox"
                                      DisplayMemberPath="SummaryText"
                                      FontSize="13"
-                                     Padding="4"
                                      SelectionChanged="OnPresetSelectionChanged"/>
                         </DockPanel>
                     </Border>
 
                     <!-- Детали выбранного пресета -->
-                    <Border Grid.Column="2" Style="{StaticResource CardStyle}" Padding="12">
+                    <Border Grid.Column="2" Style="{StaticResource CardStyle}">
                         <DockPanel>
                             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10" LastChildFill="False">
                                 <TextBlock x:Name="SelectedPresetTitle"
@@ -137,34 +166,43 @@
                                           Click="OnQuickSelectorCheckBoxClick"/>
                             </DockPanel>
 
-                            <TabControl>
-                                <TabItem Header="Действия запуска (EXE / BAT / URL)">
-                                    <DockPanel Margin="4,8,4,4">
-                                        <WrapPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
-                                            <Button x:Name="AddActionButton"
-                                                    Content="Добавить…"
-                                                    Margin="0,0,6,0"
-                                                    Click="OnAddActionClick"/>
-                                            <Button x:Name="EditActionButton"
-                                                    Content="Изменить…"
-                                                    Margin="0,0,6,0"
-                                                    Click="OnEditActionClick"/>
-                                            <Button x:Name="RemoveActionButton"
-                                                    Content="Удалить"
-                                                    Margin="0,0,12,0"
-                                                    Click="OnRemoveActionClick"/>
-                                            <Button x:Name="MoveActionUpButton"
-                                                    Content="↑ Вверх"
-                                                    Margin="0,0,6,0"
-                                                    Click="OnMoveActionUpClick"/>
-                                            <Button x:Name="MoveActionDownButton"
-                                                    Content="↓ Вниз"
-                                                    Margin="0,0,12,0"
-                                                    Click="OnMoveActionDownClick"/>
+                            <TabControl Style="{StaticResource SegmentedTabControlStyle}">
+                                <TabItem Header="Действия запуска (EXE / BAT / URL)" Style="{StaticResource SegmentedTabItemStyle}">
+                                    <DockPanel>
+                                        <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0" LastChildFill="False">
+                                            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                                                <Button x:Name="AddActionButton"
+                                                        Content="Добавить…"
+                                                        Margin="0,0,8,0"
+                                                        Click="OnAddActionClick"/>
+                                                <Button x:Name="EditActionButton"
+                                                        Content="Изменить…"
+                                                        Margin="0,0,8,0"
+                                                        Click="OnEditActionClick"/>
+                                                <Button x:Name="RemoveActionButton"
+                                                        Content="Удалить"
+                                                        Margin="0,0,8,0"
+                                                        Click="OnRemoveActionClick"/>
+                                                <Button x:Name="MoveActionUpButton"
+                                                        Content="↑"
+                                                        ToolTip="Переместить выше"
+                                                        MinWidth="34"
+                                                        Padding="10,6"
+                                                        Margin="0,0,6,0"
+                                                        Click="OnMoveActionUpClick"/>
+                                                <Button x:Name="MoveActionDownButton"
+                                                        Content="↓"
+                                                        ToolTip="Переместить ниже"
+                                                        MinWidth="34"
+                                                        Padding="10,6"
+                                                        Click="OnMoveActionDownClick"/>
+                                            </StackPanel>
+
                                             <Button x:Name="RunActionButton"
+                                                    DockPanel.Dock="Right"
                                                     Content="Выполнить сейчас"
                                                     Click="OnRunActionClick"/>
-                                        </WrapPanel>
+                                        </DockPanel>
 
                                         <DataGrid x:Name="LaunchActionsGrid"
                                                   AutoGenerateColumns="False"
@@ -172,7 +210,7 @@
                                                   CanUserDeleteRows="False"
                                                   IsReadOnly="True"
                                                   SelectionMode="Single"
-                                                  RowHeight="30"
+                                                  RowHeight="32"
                                                   AllowDrop="True"
                                                   PreviewMouseLeftButtonDown="OnActionGridMouseDown"
                                                   MouseMove="OnActionGridMouseMove"
@@ -181,23 +219,23 @@
                                             <DataGrid.Columns>
                                                 <DataGridTextColumn Header="Тип"
                                                                     Binding="{Binding KindDisplay}"
-                                                                    Width="55"/>
+                                                                    Width="56"/>
                                                 <DataGridTextColumn Header="Название"
                                                                     Binding="{Binding TitleDisplay}"
-                                                                    Width="150"/>
+                                                                    Width="160"/>
                                                 <DataGridTextColumn Header="Команда / URL"
                                                                     Binding="{Binding TargetDisplay}"
                                                                     Width="*"/>
                                                 <DataGridTextColumn Header="Задержка"
                                                                     Binding="{Binding DelayDisplay}"
-                                                                    Width="75"/>
+                                                                    Width="82"/>
                                             </DataGrid.Columns>
                                         </DataGrid>
                                     </DockPanel>
                                 </TabItem>
 
-                                <TabItem Header="Окна">
-                                    <DockPanel Margin="4,8,4,4">
+                                <TabItem Header="Окна" Style="{StaticResource SegmentedTabItemStyle}">
+                                    <DockPanel>
                                         <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0" LastChildFill="False">
                                             <Button x:Name="RestoreWindowsButton"
                                                     DockPanel.Dock="Left"
@@ -215,21 +253,21 @@
                                                   CanUserDeleteRows="False"
                                                   IsReadOnly="True"
                                                   SelectionMode="Single"
-                                                  RowHeight="30"
+                                                  RowHeight="32"
                                                   SelectionChanged="OnWindowSelectionChanged">
                                             <DataGrid.Columns>
                                                 <DataGridTextColumn Header="Название"
                                                                     Binding="{Binding DisplayName}"
-                                                                    Width="150"/>
+                                                                    Width="155"/>
                                                 <DataGridTextColumn Header="Процесс"
                                                                     Binding="{Binding ProcessName}"
-                                                                    Width="100"/>
+                                                                    Width="105"/>
                                                 <DataGridTextColumn Header="Монитор"
                                                                     Binding="{Binding MonitorDeviceName}"
                                                                     Width="105"/>
                                                 <DataGridTextColumn Header="Состояние"
                                                                     Binding="{Binding ShowState}"
-                                                                    Width="90"/>
+                                                                    Width="92"/>
                                                 <DataGridTextColumn Header="Путь к EXE"
                                                                     Binding="{Binding ExecutablePath}"
                                                                     Width="*"/>
@@ -243,7 +281,7 @@
                 </Grid>
 
                 <!-- Footer -->
-                <DockPanel Grid.Row="2" Margin="0,12,0,0" LastChildFill="False">
+                <DockPanel Grid.Row="2" Margin="0,14,0,0" LastChildFill="False">
                     <Button x:Name="ActivatePresetButton"
                             Content="Запустить пресет"
                             Style="{StaticResource PrimaryButtonStyle}"
@@ -256,23 +294,12 @@
                             Margin="0,0,12,0"
                             IsEnabled="False"
                             Click="OnCancelActivationClick"/>
-                    <Button Content="Создать из рабочего стола"
-                            DockPanel.Dock="Left"
-                            Margin="0,0,8,0"
-                            Click="OnCreateSnapshotClick"/>
-                    <Button Content="Настройки"
-                            DockPanel.Dock="Left"
-                            Margin="0,0,8,0"
-                            Click="OnSettingsClick"/>
-                    <Button Content="Быстрый селектор"
-                            DockPanel.Dock="Left"
-                            Click="OnOpenQuickSelectorClick"/>
                     <TextBlock x:Name="ActivationStatusText"
                                DockPanel.Dock="Left"
                                VerticalAlignment="Center"
-                               Margin="12,0,0,0"
                                FontSize="12"
-                               Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
+                               Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                               TextTrimming="CharacterEllipsis"/>
                     <Button Content="Свернуть в трей"
                             DockPanel.Dock="Right"
                             Click="OnHideToTrayClick"/>

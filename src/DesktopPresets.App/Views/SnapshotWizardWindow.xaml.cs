@@ -151,4 +151,22 @@ public partial class SnapshotWizardWindow : Window
         DialogResult = true;
         Close();
     }
+
+    private void OnMinimizeWindowClick(object sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState.Minimized;
+    }
+
+    private void OnMaximizeWindowClick(object sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+    }
+
+    private void OnWindowStateChanged(object sender, EventArgs e)
+    {
+        RootBorder.Margin = WindowState == WindowState.Maximized
+            ? new Thickness(7)
+            : new Thickness(0);
+        MaximizeIcon.Text = WindowState == WindowState.Maximized ? "🗗" : "🗖";
+    }
 }
