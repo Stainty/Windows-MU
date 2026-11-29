@@ -27,6 +27,8 @@ public sealed class ActivationCoordinator
         var actionResults = new List<ActionStepResult>();
         var wasCancelled = false;
 
+        LoggingService.Info($"Начата активация пресета '{preset.Name}' (действий: {preset.LaunchActions.Count}, окон: {preset.Windows.Count}).");
+
         var monitors = await Task.Run(() => _monitorService.GetMonitors(), cancellationToken);
         var initialWindows = await Task.Run(() => _windowDiscovery.DiscoverUserWindows(), cancellationToken);
         var launchedExePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -196,6 +198,7 @@ public sealed class ActivationCoordinator
         }
 
         progress?.Report(wasCancelled ? "Активация отменена." : "Готово.");
+        LoggingService.Info($"Завершена активация пресета '{preset.Name}' (отмена={wasCancelled}, действий={actionResults.Count}, окон={windowResults.Count}).");
 
         return new ActivationReport
         {

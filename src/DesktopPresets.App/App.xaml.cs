@@ -36,6 +36,25 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        DispatcherUnhandledException += (_, args) =>
+        {
+            LoggingService.Error("Необработанное исключение UI", args.Exception);
+            MessageBox.Show(
+                $"Произошла непредвиденная ошибка: {args.Exception.Message}\nПодробности записаны в журнал: {LoggingService.LogFilePath}",
+                "Desktop Presets — ошибка",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            args.Handled = true;
+        };
+
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception ex)
+            {
+                LoggingService.Error("Критическое исключение домена", ex);
+            }
+        };
+
         _instanceMutex = new Mutex(initiallyOwned: true, MutexName, out var createdNew);
         if (!createdNew)
         {
@@ -87,6 +106,7 @@ public partial class App : Application
         }
 
         var isAutostart = e.Args.Any(arg => string.Equals(arg, "--autostart", StringComparison.OrdinalIgnoreCase));
+        LoggingService.Info($"Приложение запущено (autostart={isAutostart}, presets={_presetManager.Presets.Count}).");
         if (isAutostart)
         {
             switch (_settings.StartupBehavior)
@@ -254,6 +274,7 @@ public partial class App : Application
 
     private void ExitApplication()
     {
+        LoggingService.Info("Завершение работы приложения.");
         _activationListenerCts?.Cancel();
         _trayService?.Dispose();
         _trayService = null;

@@ -54,15 +54,19 @@
                        TextWrapping="Wrap"/>
         </StackPanel>
 
-        <StackPanel Grid.Row="4"
-                    Orientation="Horizontal"
-                    HorizontalAlignment="Right">
-            <Button Content="Отмена"
-                    Margin="0,0,8,0"
-                    IsCancel="True"/>
-            <Button Content="Сохранить"
-                    IsDefault="True"
-                    Click="OnSaveClick"/>
-        </StackPanel>
+        <DockPanel Grid.Row="4" LastChildFill="False">
+            <Button DockPanel.Dock="Left"
+                    Content="Папка данных и логов"
+                    Click="OnOpenDataFolderClick"/>
+            <StackPanel DockPanel.Dock="Right"
+                        Orientation="Horizontal">
+                <Button Content="Отмена"
+                        Margin="0,0,8,0"
+                        IsCancel="True"/>
+                <Button Content="Сохранить"
+                        IsDefault="True"
+                        Click="OnSaveClick"/>
+            </StackPanel>
+        </DockPanel>
     </Grid>
 </Window>

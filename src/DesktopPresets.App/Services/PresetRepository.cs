@@ -122,6 +122,7 @@ public sealed class PresetRepository
         }
         catch
         {
+            LoggingService.Warn($"{fileName}: {reason}");
             return $"{fileName}: {reason}";
         }
     }

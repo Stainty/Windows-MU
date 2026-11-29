@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using DesktopPresets.App.Models;
@@ -68,6 +70,12 @@ public partial class SettingsWindow : Window
 
         var isDefaultPresetMode = StartupBehaviorCombo.SelectedValue is StartupBehavior.RunDefaultPreset;
         DefaultPresetCombo.IsEnabled = autoStart && isDefaultPresetMode;
+    }
+
+    private void OnOpenDataFolderClick(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(AppPaths.DataDirectory);
+        Process.Start(new ProcessStartInfo(AppPaths.DataDirectory) { UseShellExecute = true });
     }
 
     private void OnSaveClick(object sender, RoutedEventArgs e)
