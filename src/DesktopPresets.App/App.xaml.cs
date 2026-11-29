@@ -22,6 +22,8 @@ public partial class App : Application
 
     private SettingsService _settingsService = null!;
     private StartupService _startupService = null!;
+    private PresetRepository _presetRepository = null!;
+    private PresetManager _presetManager = null!;
     private TrayService? _trayService;
     private AppSettings _settings = null!;
     private MainWindow? _mainWindow;
@@ -45,24 +47,35 @@ public partial class App : Application
 
         _settingsService = new SettingsService();
         _startupService = new StartupService();
+        _presetRepository = new PresetRepository();
+        _presetManager = new PresetManager(_presetRepository);
 
         var (loadedSettings, warning) = _settingsService.Load();
         _settings = loadedSettings;
 
+        var presetWarnings = _presetManager.Load();
+
         // Синхронизируем состояние настройки с реестром при старте.
         _settings.AutoStartEnabled = _startupService.IsEnabledInRegistry();
 
-        _mainWindow = new MainWindow(OpenSettingsWindow, OpenSnapshotWizard);
+        _mainWindow = new MainWindow(_presetManager, OpenSettingsWindow, OpenSnapshotWizard);
         _trayService = new TrayService(
             onOpenMainWindow: ShowMainWindow,
             onCreateSnapshot: OpenSnapshotWizard,
             onOpenSettings: OpenSettingsWindow,
             onExit: ExitApplication);
 
+        var allWarnings = new List<string>();
         if (!string.IsNullOrWhiteSpace(warning))
         {
+            allWarnings.Add(warning);
+        }
+        allWarnings.AddRange(presetWarnings);
+
+        if (allWarnings.Count > 0)
+        {
             MessageBox.Show(
-                warning,
+                string.Join("\n\n", allWarnings),
                 "Desktop Presets — предупреждение",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
@@ -154,7 +167,14 @@ public partial class App : Application
             _snapshotWizardWindow.Owner = _mainWindow;
         }
 
-        _snapshotWizardWindow.ShowDialog();
+        if (_snapshotWizardWindow.ShowDialog() == true)
+        {
+            var created = _presetManager.Create(
+                _snapshotWizardWindow.ConfirmedPresetName,
+                _snapshotWizardWindow.ConfirmedWindows);
+            _mainWindow?.RefreshPresets(created.Id);
+            ShowMainWindow();
+        }
         _snapshotWizardWindow = null;
     }
 

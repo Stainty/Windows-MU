@@ -128,7 +128,7 @@
                 <Button Content="Отмена"
                         Margin="0,0,8,0"
                         IsCancel="True"/>
-                <Button Content="Подтвердить выбор"
+                <Button Content="Сохранить пресет"
                         IsDefault="True"
                         Click="OnConfirmClick"/>
             </StackPanel>

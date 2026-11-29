@@ -148,15 +148,6 @@ public partial class SnapshotWizardWindow : Window
         ConfirmedPresetName = presetName;
         ConfirmedWindows = selected;
 
-        var previewLines = selected.Take(8).Select(w => $"• {w.DisplayName} ({w.ProcessName})");
-        var extra = selected.Count > 8 ? $"\n… и ещё {selected.Count - 8}" : string.Empty;
-
-        MessageBox.Show(
-            $"Пресет «{presetName}» готов (выбрано окон: {selected.Count}):\n\n{string.Join("\n", previewLines)}{extra}\n\nСохранение пресетов в JSON будет добавлено на Stage 3.",
-            "Предпросмотр пресета",
-            MessageBoxButton.OK,
-            MessageBoxImage.Information);
-
         DialogResult = true;
         Close();
     }
