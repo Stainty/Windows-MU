@@ -90,13 +90,20 @@
                     CornerRadius="8"
                     Padding="10">
                 <DockPanel>
-                    <TextBlock x:Name="SelectedPresetTitle"
-                               DockPanel.Dock="Top"
-                               Text="Выберите пресет"
-                               FontSize="14"
-                               FontWeight="SemiBold"
-                               Foreground="#0F172A"
-                               Margin="0,0,0,8"/>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8" LastChildFill="False">
+                        <TextBlock x:Name="SelectedPresetTitle"
+                                   DockPanel.Dock="Left"
+                                   Text="Выберите пресет"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="#0F172A"
+                                   VerticalAlignment="Center"/>
+                        <CheckBox x:Name="QuickSelectorCheckBox"
+                                  DockPanel.Dock="Right"
+                                  Content="В быстром селекторе (до 6)"
+                                  VerticalAlignment="Center"
+                                  Click="OnQuickSelectorCheckBoxClick"/>
+                    </DockPanel>
 
                     <TabControl>
                         <TabItem Header="Действия запуска (EXE / BAT / URL)">
@@ -234,7 +241,11 @@
                     Click="OnCreateSnapshotClick"/>
             <Button Content="Настройки"
                     DockPanel.Dock="Left"
+                    Margin="0,0,8,0"
                     Click="OnSettingsClick"/>
+            <Button Content="Быстрый селектор"
+                    DockPanel.Dock="Left"
+                    Click="OnOpenQuickSelectorClick"/>
             <TextBlock x:Name="ActivationStatusText"
                        DockPanel.Dock="Left"
                        VerticalAlignment="Center"

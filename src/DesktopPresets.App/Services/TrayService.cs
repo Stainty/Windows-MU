@@ -14,13 +14,19 @@ public sealed class TrayService : IDisposable
     private readonly Icon _trayIcon;
     private IntPtr _iconHandle;
 
-    public TrayService(Action onOpenMainWindow, Action onCreateSnapshot, Action onOpenSettings, Action onExit)
+    public TrayService(
+        Action onOpenQuickSelector,
+        Action onOpenMainWindow,
+        Action onCreateSnapshot,
+        Action onOpenSettings,
+        Action onExit)
     {
         _trayIcon = CreateTrayIcon(out _iconHandle);
 
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Открыть окно пресетов", null, (_, _) => onOpenMainWindow());
-        menu.Items.Add("Создать из текущего рабочего стола", null, (_, _) => onCreateSnapshot());
+        menu.Items.Add("Открыть быстрый селектор", null, (_, _) => onOpenQuickSelector());
+        menu.Items.Add("Показать все пресеты", null, (_, _) => onOpenMainWindow());
+        menu.Items.Add("Создать пресет", null, (_, _) => onCreateSnapshot());
         menu.Items.Add("Настройки", null, (_, _) => onOpenSettings());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Выход", null, (_, _) => onExit());
@@ -33,7 +39,7 @@ public sealed class TrayService : IDisposable
             Visible = true
         };
 
-        _notifyIcon.DoubleClick += (_, _) => onOpenMainWindow();
+        _notifyIcon.DoubleClick += (_, _) => onOpenQuickSelector();
     }
 
     public void Dispose()

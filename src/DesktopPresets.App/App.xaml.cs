@@ -28,6 +28,7 @@ public partial class App : Application
     private TrayService? _trayService;
     private AppSettings _settings = null!;
     private MainWindow? _mainWindow;
+    private QuickSelectorWindow? _quickSelectorWindow;
     private SettingsWindow? _settingsWindow;
     private SnapshotWizardWindow? _snapshotWizardWindow;
 
@@ -60,8 +61,10 @@ public partial class App : Application
         // Синхронизируем состояние настройки с реестром при старте.
         _settings.AutoStartEnabled = _startupService.IsEnabledInRegistry();
 
-        _mainWindow = new MainWindow(_presetManager, _activationCoordinator, OpenSettingsWindow, OpenSnapshotWizard);
+        _mainWindow = new MainWindow(_presetManager, _activationCoordinator, OpenSettingsWindow, OpenSnapshotWizard, ShowQuickSelector);
+        _quickSelectorWindow = new QuickSelectorWindow(_presetManager, _activationCoordinator, ShowMainWindow);
         _trayService = new TrayService(
+            onOpenQuickSelector: ShowQuickSelector,
             onOpenMainWindow: ShowMainWindow,
             onCreateSnapshot: OpenSnapshotWizard,
             onOpenSettings: OpenSettingsWindow,
@@ -84,10 +87,44 @@ public partial class App : Application
         }
 
         var isAutostart = e.Args.Any(arg => string.Equals(arg, "--autostart", StringComparison.OrdinalIgnoreCase));
-        if (!isAutostart || _settings.StartupBehavior == StartupBehavior.ShowQuickSelector)
+        if (isAutostart)
+        {
+            switch (_settings.StartupBehavior)
+            {
+                case StartupBehavior.ShowQuickSelector:
+                    ShowQuickSelector();
+                    break;
+                case StartupBehavior.RunDefaultPreset:
+                    _ = RunDefaultPresetOnStartupAsync();
+                    break;
+                case StartupBehavior.StayInTray:
+                    break;
+            }
+        }
+        else if (_presetManager.Presets.Count > 0)
+        {
+            ShowQuickSelector();
+        }
+        else
         {
             ShowMainWindow();
         }
+    }
+
+    private async Task RunDefaultPresetOnStartupAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_settings.DefaultPresetId))
+        {
+            return;
+        }
+
+        var preset = _presetManager.Presets.FirstOrDefault(p => p.Id == _settings.DefaultPresetId);
+        if (preset is null)
+        {
+            return;
+        }
+
+        await _activationCoordinator.ActivateAsync(preset, progress: null, CancellationToken.None);
     }
 
     private void StartActivationListener()
@@ -103,7 +140,7 @@ public partial class App : Application
                 var index = WaitHandle.WaitAny(handles);
                 if (index == 0)
                 {
-                    Dispatcher.BeginInvoke(ShowMainWindow);
+                    Dispatcher.BeginInvoke(ShowQuickSelector);
                 }
                 else
                 {
@@ -130,6 +167,23 @@ public partial class App : Application
         {
             // Если первый экземпляр ещё завершается или не создал событие, просто выходим.
         }
+    }
+
+    private void ShowQuickSelector()
+    {
+        if (_quickSelectorWindow is null)
+        {
+            return;
+        }
+
+        _quickSelectorWindow.RefreshButtons();
+        if (!_quickSelectorWindow.IsVisible)
+        {
+            _quickSelectorWindow.Show();
+        }
+
+        _quickSelectorWindow.Activate();
+        _quickSelectorWindow.Focus();
     }
 
     private void ShowMainWindow()
@@ -188,7 +242,7 @@ public partial class App : Application
             return;
         }
 
-        _settingsWindow = new SettingsWindow(_settings, _settingsService, _startupService);
+        _settingsWindow = new SettingsWindow(_settings, _settingsService, _startupService, _presetManager.Presets);
         if (_mainWindow is { IsVisible: true })
         {
             _settingsWindow.Owner = _mainWindow;
@@ -204,6 +258,7 @@ public partial class App : Application
         _trayService?.Dispose();
         _trayService = null;
 
+        _quickSelectorWindow?.Close();
         _mainWindow?.AllowClose();
         _mainWindow?.Close();
 

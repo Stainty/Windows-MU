@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private readonly WindowPlacementService _windowPlacementService = new();
     private readonly Action _onOpenSettings;
     private readonly Action _onCreateSnapshot;
+    private readonly Action _onOpenQuickSelector;
     private CancellationTokenSource? _activationCts;
     private bool _allowClose;
     private Point _dragStartPoint;
@@ -35,12 +36,14 @@ public partial class MainWindow : Window
         PresetManager presetManager,
         ActivationCoordinator activationCoordinator,
         Action onOpenSettings,
-        Action onCreateSnapshot)
+        Action onCreateSnapshot,
+        Action onOpenQuickSelector)
     {
         _presetManager = presetManager;
         _activationCoordinator = activationCoordinator;
         _onOpenSettings = onOpenSettings;
         _onCreateSnapshot = onCreateSnapshot;
+        _onOpenQuickSelector = onOpenQuickSelector;
         InitializeComponent();
 
         RefreshPresets();
@@ -117,6 +120,8 @@ public partial class MainWindow : Window
         if (selected is null)
         {
             SelectedPresetTitle.Text = "Нет выбранного пресета";
+            QuickSelectorCheckBox.IsEnabled = false;
+            QuickSelectorCheckBox.IsChecked = false;
             PresetWindowsGrid.ItemsSource = null;
             LaunchActionsGrid.ItemsSource = null;
             RemoveWindowButton.IsEnabled = false;
@@ -125,6 +130,8 @@ public partial class MainWindow : Window
         }
 
         SelectedPresetTitle.Text = $"Пресет «{selected.Name}» — действий: {selected.LaunchActions.Count}, окон: {selected.Windows.Count}";
+        QuickSelectorCheckBox.IsEnabled = true;
+        QuickSelectorCheckBox.IsChecked = selected.IsInQuickSelector;
         PresetWindowsGrid.ItemsSource = null;
         PresetWindowsGrid.ItemsSource = selected.Windows;
         LaunchActionsGrid.ItemsSource = null;
@@ -508,6 +515,38 @@ public partial class MainWindow : Window
             $"Итог активации — {report.PresetName}",
             MessageBoxButton.OK,
             report.HasErrors ? MessageBoxImage.Warning : MessageBoxImage.Information);
+    }
+
+    private void OnQuickSelectorCheckBoxClick(object sender, RoutedEventArgs e)
+    {
+        if (PresetsListBox.SelectedItem is not Preset selected)
+        {
+            return;
+        }
+
+        var wantPin = QuickSelectorCheckBox.IsChecked == true;
+        if (wantPin)
+        {
+            var currentPinnedCount = _presetManager.Presets.Count(p => p.IsInQuickSelector && p.Id != selected.Id);
+            if (currentPinnedCount >= 6)
+            {
+                QuickSelectorCheckBox.IsChecked = false;
+                MessageBox.Show(
+                    "В быстром селекторе может быть закреплено не более 6 пресетов. Сначала снимите отметку с другого пресета.",
+                    "Быстрый селектор",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+        }
+
+        selected.IsInQuickSelector = wantPin;
+        _presetManager.Save(selected);
+    }
+
+    private void OnOpenQuickSelectorClick(object sender, RoutedEventArgs e)
+    {
+        _onOpenQuickSelector();
     }
 
     private void OnCreateSnapshotClick(object sender, RoutedEventArgs e)

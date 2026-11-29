@@ -2,13 +2,14 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Настройки — Desktop Presets"
-        Width="420"
-        Height="250"
+        Width="440"
+        Height="320"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
         Background="#F8FAFC">
     <Grid Margin="16">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -23,7 +24,7 @@
                   Checked="OnAutoStartChanged"
                   Unchecked="OnAutoStartChanged"/>
 
-        <StackPanel Grid.Row="1">
+        <StackPanel Grid.Row="1" Margin="0,0,0,12">
             <TextBlock Text="Действие после входа в Windows:"
                        FontSize="13"
                        Foreground="#334155"
@@ -32,15 +33,28 @@
                       DisplayMemberPath="Title"
                       SelectedValuePath="Value"
                       FontSize="13"
+                      Padding="8,5"
+                      SelectionChanged="OnBehaviorChanged"/>
+        </StackPanel>
+
+        <StackPanel Grid.Row="2">
+            <TextBlock Text="Пресет по умолчанию (для автоматического запуска):"
+                       FontSize="13"
+                       Foreground="#334155"
+                       Margin="0,0,0,6"/>
+            <ComboBox x:Name="DefaultPresetCombo"
+                      DisplayMemberPath="Name"
+                      SelectedValuePath="Id"
+                      FontSize="13"
                       Padding="8,5"/>
             <TextBlock Text="Автозапуск по умолчанию выключен и не требует прав администратора."
                        FontSize="11"
                        Foreground="#64748B"
-                       Margin="0,8,0,0"
+                       Margin="0,10,0,0"
                        TextWrapping="Wrap"/>
         </StackPanel>
 
-        <StackPanel Grid.Row="3"
+        <StackPanel Grid.Row="4"
                     Orientation="Horizontal"
                     HorizontalAlignment="Right">
             <Button Content="Отмена"

@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using DesktopPresets.App.Models;
 using DesktopPresets.App.Services;
 using MessageBox = System.Windows.MessageBox;
@@ -16,7 +17,11 @@ public partial class SettingsWindow : Window
 
     private sealed record StartupOption(StartupBehavior Value, string Title);
 
-    public SettingsWindow(AppSettings settings, SettingsService settingsService, StartupService startupService)
+    public SettingsWindow(
+        AppSettings settings,
+        SettingsService settingsService,
+        StartupService startupService,
+        IReadOnlyList<Preset> presets)
     {
         _settings = settings;
         _settingsService = settingsService;
@@ -31,6 +36,16 @@ public partial class SettingsWindow : Window
             new StartupOption(StartupBehavior.StayInTray, "Ничего не делать (остаться в трее)")
         };
 
+        DefaultPresetCombo.ItemsSource = presets;
+        if (!string.IsNullOrWhiteSpace(_settings.DefaultPresetId))
+        {
+            DefaultPresetCombo.SelectedValue = _settings.DefaultPresetId;
+        }
+        else if (presets.Count > 0)
+        {
+            DefaultPresetCombo.SelectedIndex = 0;
+        }
+
         AutoStartCheckBox.IsChecked = _settings.AutoStartEnabled;
         StartupBehaviorCombo.SelectedValue = _settings.StartupBehavior;
         UpdateBehaviorEnabledState();
@@ -41,9 +56,18 @@ public partial class SettingsWindow : Window
         UpdateBehaviorEnabledState();
     }
 
+    private void OnBehaviorChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateBehaviorEnabledState();
+    }
+
     private void UpdateBehaviorEnabledState()
     {
-        StartupBehaviorCombo.IsEnabled = AutoStartCheckBox.IsChecked == true;
+        var autoStart = AutoStartCheckBox.IsChecked == true;
+        StartupBehaviorCombo.IsEnabled = autoStart;
+
+        var isDefaultPresetMode = StartupBehaviorCombo.SelectedValue is StartupBehavior.RunDefaultPreset;
+        DefaultPresetCombo.IsEnabled = autoStart && isDefaultPresetMode;
     }
 
     private void OnSaveClick(object sender, RoutedEventArgs e)
@@ -52,12 +76,24 @@ public partial class SettingsWindow : Window
         var behavior = StartupBehaviorCombo.SelectedValue is StartupBehavior selected
             ? selected
             : StartupBehavior.ShowQuickSelector;
+        var defaultPresetId = DefaultPresetCombo.SelectedValue as string;
+
+        if (autoStart && behavior == StartupBehavior.RunDefaultPreset && string.IsNullOrWhiteSpace(defaultPresetId))
+        {
+            MessageBox.Show(
+                "Выберите пресет по умолчанию для автоматического запуска при входе в Windows.",
+                "Настройки",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
 
         try
         {
             _startupService.SetEnabled(autoStart);
             _settings.AutoStartEnabled = autoStart;
             _settings.StartupBehavior = behavior;
+            _settings.DefaultPresetId = defaultPresetId;
             _settingsService.Save(_settings);
 
             DialogResult = true;
