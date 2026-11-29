@@ -169,7 +169,7 @@ public partial class App : Application
 
         if (_snapshotWizardWindow.ShowDialog() == true)
         {
-            var created = _presetManager.Create(
+            var created = _presetManager.CreateFromSnapshot(
                 _snapshotWizardWindow.ConfirmedPresetName,
                 _snapshotWizardWindow.ConfirmedWindows);
             _mainWindow?.RefreshPresets(created.Id);

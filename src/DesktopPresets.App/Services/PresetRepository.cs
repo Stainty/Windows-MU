@@ -46,6 +46,7 @@ public sealed class PresetRepository
                     preset.SchemaVersion = Preset.CurrentSchemaVersion;
                 }
 
+                preset.LaunchActions ??= [];
                 preset.Windows ??= [];
                 presets.Add(preset);
             }

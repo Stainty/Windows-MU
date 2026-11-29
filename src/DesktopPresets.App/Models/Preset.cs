@@ -14,6 +14,7 @@ public sealed class Preset
     public int QuickSelectorOrder { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+    public List<LaunchAction> LaunchActions { get; set; } = [];
     public List<WindowSpec> Windows { get; set; } = [];
 
     public string SummaryText => $"{Name} ({Windows.Count} {FormatWindowWord(Windows.Count)})";

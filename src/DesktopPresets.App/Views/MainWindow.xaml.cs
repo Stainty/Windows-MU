@@ -1,21 +1,31 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using DesktopPresets.App.Models;
 using DesktopPresets.App.Services;
+using DragDrop = System.Windows.DragDrop;
+using DragDropEffects = System.Windows.DragDropEffects;
+using DragEventArgs = System.Windows.DragEventArgs;
 using MessageBox = System.Windows.MessageBox;
+using MouseEventArgs = System.Windows.Input.MouseEventArgs;
+using Point = System.Windows.Point;
 
 namespace DesktopPresets.App.Views;
 
 /// <summary>
-/// Главное окно управления пресетами.
+/// Главное окно управления пресетами и действиями запуска.
 /// </summary>
 public partial class MainWindow : Window
 {
     private readonly PresetManager _presetManager;
+    private readonly ProcessLaunchService _processLaunchService = new();
+    private readonly UrlLaunchService _urlLaunchService = new();
     private readonly Action _onOpenSettings;
     private readonly Action _onCreateSnapshot;
     private bool _allowClose;
+    private Point _dragStartPoint;
 
     public MainWindow(PresetManager presetManager, Action onOpenSettings, Action onCreateSnapshot)
     {
@@ -78,6 +88,11 @@ public partial class MainWindow : Window
         RemoveWindowButton.IsEnabled = PresetWindowsGrid.SelectedItem is WindowSpec;
     }
 
+    private void OnActionSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateActionButtonsState();
+    }
+
     private void UpdateDetailsPanel()
     {
         var selected = PresetsListBox.SelectedItem as Preset;
@@ -86,19 +101,49 @@ public partial class MainWindow : Window
         RenameButton.IsEnabled = hasPreset;
         DuplicateButton.IsEnabled = hasPreset;
         DeleteButton.IsEnabled = hasPreset;
+        AddActionButton.IsEnabled = hasPreset;
 
         if (selected is null)
         {
             SelectedPresetTitle.Text = "Нет выбранного пресета";
             PresetWindowsGrid.ItemsSource = null;
+            LaunchActionsGrid.ItemsSource = null;
             RemoveWindowButton.IsEnabled = false;
+            UpdateActionButtonsState();
             return;
         }
 
-        SelectedPresetTitle.Text = $"Окна пресета «{selected.Name}» ({selected.Windows.Count})";
+        SelectedPresetTitle.Text = $"Пресет «{selected.Name}» — действий: {selected.LaunchActions.Count}, окон: {selected.Windows.Count}";
         PresetWindowsGrid.ItemsSource = null;
         PresetWindowsGrid.ItemsSource = selected.Windows;
+        LaunchActionsGrid.ItemsSource = null;
+        LaunchActionsGrid.ItemsSource = selected.LaunchActions;
+
         RemoveWindowButton.IsEnabled = PresetWindowsGrid.SelectedItem is WindowSpec;
+        UpdateActionButtonsState();
+    }
+
+    private void UpdateActionButtonsState()
+    {
+        var selectedPreset = PresetsListBox.SelectedItem as Preset;
+        var selectedAction = LaunchActionsGrid.SelectedItem as LaunchAction;
+        var hasAction = selectedPreset is not null && selectedAction is not null;
+
+        EditActionButton.IsEnabled = hasAction;
+        RemoveActionButton.IsEnabled = hasAction;
+        RunActionButton.IsEnabled = hasAction;
+
+        if (hasAction && selectedPreset is not null && selectedAction is not null)
+        {
+            var idx = selectedPreset.LaunchActions.IndexOf(selectedAction);
+            MoveActionUpButton.IsEnabled = idx > 0;
+            MoveActionDownButton.IsEnabled = idx >= 0 && idx < selectedPreset.LaunchActions.Count - 1;
+        }
+        else
+        {
+            MoveActionUpButton.IsEnabled = false;
+            MoveActionDownButton.IsEnabled = false;
+        }
     }
 
     private void OnCreateEmptyClick(object sender, RoutedEventArgs e)
@@ -191,6 +236,179 @@ public partial class MainWindow : Window
 
         _presetManager.RemoveWindow(selected, window);
         RefreshPresets(selected.Id);
+    }
+
+    private void OnAddActionClick(object sender, RoutedEventArgs e)
+    {
+        if (PresetsListBox.SelectedItem is not Preset selected)
+        {
+            return;
+        }
+
+        var dialog = new LaunchActionDialog { Owner = this };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        selected.LaunchActions.Add(dialog.ResultAction);
+        _presetManager.Save(selected);
+        UpdateDetailsPanel();
+        LaunchActionsGrid.SelectedItem = dialog.ResultAction;
+    }
+
+    private void OnEditActionClick(object sender, RoutedEventArgs e)
+    {
+        if (PresetsListBox.SelectedItem is not Preset selected ||
+            LaunchActionsGrid.SelectedItem is not LaunchAction action)
+        {
+            return;
+        }
+
+        var dialog = new LaunchActionDialog(action) { Owner = this };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        var index = selected.LaunchActions.IndexOf(action);
+        if (index >= 0)
+        {
+            selected.LaunchActions[index] = dialog.ResultAction;
+            _presetManager.Save(selected);
+            UpdateDetailsPanel();
+            LaunchActionsGrid.SelectedItem = dialog.ResultAction;
+        }
+    }
+
+    private void OnRemoveActionClick(object sender, RoutedEventArgs e)
+    {
+        if (PresetsListBox.SelectedItem is not Preset selected ||
+            LaunchActionsGrid.SelectedItem is not LaunchAction action)
+        {
+            return;
+        }
+
+        selected.LaunchActions.Remove(action);
+        _presetManager.Save(selected);
+        UpdateDetailsPanel();
+    }
+
+    private void OnMoveActionUpClick(object sender, RoutedEventArgs e)
+    {
+        MoveSelectedAction(-1);
+    }
+
+    private void OnMoveActionDownClick(object sender, RoutedEventArgs e)
+    {
+        MoveSelectedAction(1);
+    }
+
+    private void MoveSelectedAction(int delta)
+    {
+        if (PresetsListBox.SelectedItem is not Preset selected ||
+            LaunchActionsGrid.SelectedItem is not LaunchAction action)
+        {
+            return;
+        }
+
+        var oldIndex = selected.LaunchActions.IndexOf(action);
+        var newIndex = oldIndex + delta;
+        if (oldIndex < 0 || newIndex < 0 || newIndex >= selected.LaunchActions.Count)
+        {
+            return;
+        }
+
+        selected.LaunchActions.RemoveAt(oldIndex);
+        selected.LaunchActions.Insert(newIndex, action);
+        _presetManager.Save(selected);
+        UpdateDetailsPanel();
+        LaunchActionsGrid.SelectedItem = action;
+    }
+
+    private void OnRunActionClick(object sender, RoutedEventArgs e)
+    {
+        if (LaunchActionsGrid.SelectedItem is not LaunchAction action)
+        {
+            return;
+        }
+
+        var result = action.Kind == LaunchActionKind.Url
+            ? _urlLaunchService.Launch(action)
+            : _processLaunchService.Launch(action);
+
+        MessageBox.Show(
+            result.Message,
+            result.Success ? "Действие выполнено" : "Ошибка выполнения действия",
+            MessageBoxButton.OK,
+            result.Success ? MessageBoxImage.Information : MessageBoxImage.Warning);
+    }
+
+    private void OnActionGridMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _dragStartPoint = e.GetPosition(null);
+    }
+
+    private void OnActionGridMouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            return;
+        }
+
+        var diff = _dragStartPoint - e.GetPosition(null);
+        if (Math.Abs(diff.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(diff.Y) < SystemParameters.MinimumVerticalDragDistance)
+        {
+            return;
+        }
+
+        if (LaunchActionsGrid.SelectedItem is LaunchAction action)
+        {
+            DragDrop.DoDragDrop(LaunchActionsGrid, action, DragDropEffects.Move);
+        }
+    }
+
+    private void OnActionGridDrop(object sender, DragEventArgs e)
+    {
+        if (PresetsListBox.SelectedItem is not Preset selected ||
+            !e.Data.GetDataPresent(typeof(LaunchAction)))
+        {
+            return;
+        }
+
+        var source = (LaunchAction)e.Data.GetData(typeof(LaunchAction))!;
+        var targetRow = FindVisualParent<DataGridRow>(e.OriginalSource as DependencyObject);
+        if (targetRow?.Item is not LaunchAction target || ReferenceEquals(source, target))
+        {
+            return;
+        }
+
+        var oldIndex = selected.LaunchActions.IndexOf(source);
+        var newIndex = selected.LaunchActions.IndexOf(target);
+        if (oldIndex < 0 || newIndex < 0)
+        {
+            return;
+        }
+
+        selected.LaunchActions.RemoveAt(oldIndex);
+        selected.LaunchActions.Insert(newIndex, source);
+        _presetManager.Save(selected);
+        UpdateDetailsPanel();
+        LaunchActionsGrid.SelectedItem = source;
+    }
+
+    private static T? FindVisualParent<T>(DependencyObject? child) where T : DependencyObject
+    {
+        while (child is not null)
+        {
+            if (child is T typed)
+            {
+                return typed;
+            }
+            child = VisualTreeHelper.GetParent(child);
+        }
+        return null;
     }
 
     private void OnCreateSnapshotClick(object sender, RoutedEventArgs e)

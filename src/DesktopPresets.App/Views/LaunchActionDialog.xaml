@@ -1,0 +1,97 @@
+<Window x:Class="DesktopPresets.App.Views.LaunchActionDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Действие запуска — Desktop Presets"
+        Width="520"
+        Height="410"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="#F8FAFC">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Тип действия -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="Тип действия:" FontSize="13" Foreground="#334155" Margin="0,0,0,4"/>
+            <ComboBox x:Name="KindCombo"
+                      DisplayMemberPath="Title"
+                      SelectedValuePath="Value"
+                      Padding="8,5"
+                      FontSize="13"
+                      SelectionChanged="OnKindChanged"/>
+        </StackPanel>
+
+        <!-- Поля для EXE / BAT -->
+        <StackPanel x:Name="FileActionPanel" Grid.Row="1">
+            <TextBlock x:Name="FilePathLabel" Text="Путь к файлу:" FontSize="13" Foreground="#334155" Margin="0,0,0,4"/>
+            <DockPanel Margin="0,0,0,10">
+                <Button DockPanel.Dock="Right"
+                        Content="Обзор…"
+                        Margin="8,0,0,0"
+                        Click="OnBrowseFileClick"/>
+                <TextBox x:Name="PathTextBox" Padding="6,5" FontSize="13"/>
+            </DockPanel>
+
+            <TextBlock Text="Аргументы запуска (необязательно):" FontSize="13" Foreground="#334155" Margin="0,0,0,4"/>
+            <TextBox x:Name="ArgumentsTextBox" Padding="6,5" FontSize="13" Margin="0,0,0,10"/>
+
+            <TextBlock Text="Рабочая директория (по умолчанию — каталог файла):" FontSize="13" Foreground="#334155" Margin="0,0,0,4"/>
+            <DockPanel Margin="0,0,0,10">
+                <Button DockPanel.Dock="Right"
+                        Content="Обзор…"
+                        Margin="8,0,0,0"
+                        Click="OnBrowseFolderClick"/>
+                <TextBox x:Name="WorkingDirTextBox" Padding="6,5" FontSize="13"/>
+            </DockPanel>
+
+            <CheckBox x:Name="LaunchIfMissingCheckBox"
+                      Content="Не запускать повторно, если приложение уже открыто"
+                      IsChecked="True"
+                      FontSize="12"
+                      Margin="0,0,0,10"/>
+        </StackPanel>
+
+        <!-- Поля для URL -->
+        <StackPanel x:Name="UrlActionPanel" Grid.Row="1" Visibility="Collapsed">
+            <TextBlock Text="Название действия (например, YouTube):" FontSize="13" Foreground="#334155" Margin="0,0,0,4"/>
+            <TextBox x:Name="UrlNameTextBox" Padding="6,5" FontSize="13" Margin="0,0,0,10"/>
+
+            <TextBlock Text="Адрес страницы (только http:// или https://):" FontSize="13" Foreground="#334155" Margin="0,0,0,4"/>
+            <TextBox x:Name="UrlTextBox" Padding="6,5" FontSize="13" Margin="0,0,0,10"/>
+
+            <TextBlock Text="Браузер:" FontSize="13" Foreground="#334155" Margin="0,0,0,4"/>
+            <ComboBox x:Name="BrowserCombo"
+                      DisplayMemberPath="Title"
+                      SelectedValuePath="Value"
+                      Padding="8,5"
+                      FontSize="13"
+                      Margin="0,0,0,10"/>
+        </StackPanel>
+
+        <!-- Задержка -->
+        <StackPanel Grid.Row="2" Margin="0,4,0,0">
+            <TextBlock Text="Задержка после запуска перед следующим действием (сек):"
+                       FontSize="13"
+                       Foreground="#334155"
+                       Margin="0,0,0,4"/>
+            <TextBox x:Name="DelaySecondsTextBox"
+                     Width="120"
+                     HorizontalAlignment="Left"
+                     Padding="6,5"
+                     FontSize="13"
+                     Text="0.5"/>
+        </StackPanel>
+
+        <!-- Кнопки -->
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="Отмена" Margin="0,0,8,0" IsCancel="True"/>
+            <Button Content="Сохранить" IsDefault="True" Click="OnSaveClick"/>
+        </StackPanel>
+    </Grid>
+</Window>

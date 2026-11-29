@@ -25,6 +25,53 @@ public sealed class PresetManager
         return warnings;
     }
 
+    public Preset CreateFromSnapshot(string name, IEnumerable<WindowSpec> windows)
+    {
+        var windowList = windows.Select(CloneWindow).ToList();
+        var actions = new List<LaunchAction>();
+        var actionByExe = new Dictionary<string, LaunchAction>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var win in windowList)
+        {
+            if (win.AutoLaunchIfMissing && !string.IsNullOrWhiteSpace(win.ExecutablePath))
+            {
+                if (!actionByExe.TryGetValue(win.ExecutablePath, out var action))
+                {
+                    action = new LaunchAction
+                    {
+                        Id = Guid.NewGuid().ToString("N"),
+                        Kind = LaunchActionKind.Exe,
+                        Name = win.ProcessName,
+                        Path = win.ExecutablePath,
+                        WorkingDirectory = System.IO.Path.GetDirectoryName(win.ExecutablePath) ?? string.Empty,
+                        LaunchIfMissing = true,
+                        DelayAfterMs = 500
+                    };
+                    actionByExe[win.ExecutablePath] = action;
+                    actions.Add(action);
+                }
+
+                win.LaunchActionId = action.Id;
+            }
+        }
+
+        var now = DateTime.UtcNow;
+        var preset = new Preset
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Name = name.Trim(),
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now,
+            LaunchActions = actions,
+            Windows = windowList
+        };
+
+        _repository.Save(preset);
+        _presets.Add(preset);
+        SortPresets();
+        return preset;
+    }
+
     public Preset Create(string name, IEnumerable<WindowSpec> windows)
     {
         var now = DateTime.UtcNow;
@@ -53,6 +100,38 @@ public sealed class PresetManager
     public Preset Duplicate(Preset source, string newName)
     {
         var now = DateTime.UtcNow;
+        var actionIdMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        var clonedActions = new List<LaunchAction>();
+
+        foreach (var act in source.LaunchActions)
+        {
+            var newId = Guid.NewGuid().ToString("N");
+            actionIdMap[act.Id] = newId;
+            clonedActions.Add(new LaunchAction
+            {
+                Id = newId,
+                Kind = act.Kind,
+                Path = act.Path,
+                Arguments = act.Arguments,
+                WorkingDirectory = act.WorkingDirectory,
+                LaunchIfMissing = act.LaunchIfMissing,
+                Name = act.Name,
+                Url = act.Url,
+                Browser = act.Browser,
+                DelayAfterMs = act.DelayAfterMs
+            });
+        }
+
+        var clonedWindows = source.Windows.Select(w =>
+        {
+            var cw = CloneWindow(w);
+            if (!string.IsNullOrEmpty(w.LaunchActionId) && actionIdMap.TryGetValue(w.LaunchActionId, out var mappedId))
+            {
+                cw.LaunchActionId = mappedId;
+            }
+            return cw;
+        }).ToList();
+
         var copy = new Preset
         {
             Id = Guid.NewGuid().ToString("N"),
@@ -61,7 +140,8 @@ public sealed class PresetManager
             QuickSelectorOrder = 0,
             CreatedAtUtc = now,
             UpdatedAtUtc = now,
-            Windows = source.Windows.Select(CloneWindow).ToList()
+            LaunchActions = clonedActions,
+            Windows = clonedWindows
         };
 
         _repository.Save(copy);
