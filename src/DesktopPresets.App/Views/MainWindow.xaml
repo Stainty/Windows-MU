@@ -166,6 +166,10 @@
                         <TabItem Header="Окна">
                             <DockPanel Margin="4,8,4,4">
                                 <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0" LastChildFill="False">
+                                    <Button x:Name="RestoreWindowsButton"
+                                            DockPanel.Dock="Left"
+                                            Content="Восстановить открытые окна"
+                                            Click="OnRestoreWindowsClick"/>
                                     <Button x:Name="RemoveWindowButton"
                                             DockPanel.Dock="Right"
                                             Content="Удалить окно"

@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using DesktopPresets.App.Models;
 using DesktopPresets.App.Services;
+using DesktopPresets.App.Win32;
 using DragDrop = System.Windows.DragDrop;
 using DragDropEffects = System.Windows.DragDropEffects;
 using DragEventArgs = System.Windows.DragEventArgs;
@@ -22,6 +23,7 @@ public partial class MainWindow : Window
     private readonly PresetManager _presetManager;
     private readonly ProcessLaunchService _processLaunchService = new();
     private readonly UrlLaunchService _urlLaunchService = new();
+    private readonly WindowPlacementService _windowPlacementService = new();
     private readonly Action _onOpenSettings;
     private readonly Action _onCreateSnapshot;
     private bool _allowClose;
@@ -102,6 +104,7 @@ public partial class MainWindow : Window
         DuplicateButton.IsEnabled = hasPreset;
         DeleteButton.IsEnabled = hasPreset;
         AddActionButton.IsEnabled = hasPreset;
+        RestoreWindowsButton.IsEnabled = selected is { Windows.Count: > 0 };
 
         if (selected is null)
         {
@@ -236,6 +239,24 @@ public partial class MainWindow : Window
 
         _presetManager.RemoveWindow(selected, window);
         RefreshPresets(selected.Id);
+    }
+
+    private void OnRestoreWindowsClick(object sender, RoutedEventArgs e)
+    {
+        if (PresetsListBox.SelectedItem is not Preset selected || selected.Windows.Count == 0)
+        {
+            return;
+        }
+
+        var results = _windowPlacementService.RestoreExistingWindows(selected.Windows);
+        var restoredCount = results.Count(r => r.Status == WindowRestoreStatus.Restored);
+        var lines = results.Select(r => $"• {r.Spec.DisplayName}: {r.Message}");
+
+        MessageBox.Show(
+            $"Восстановлено окон: {restoredCount} из {results.Count}\n\n{string.Join("\n", lines)}",
+            $"Восстановление окон — {selected.Name}",
+            MessageBoxButton.OK,
+            restoredCount == results.Count ? MessageBoxImage.Information : MessageBoxImage.Warning);
     }
 
     private void OnAddActionClick(object sender, RoutedEventArgs e)
