@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <ApplicationIcon>..\DesktopPresets.App\Assets\app.ico</ApplicationIcon>
+    <AssemblyName>DesktopPresets-Setup</AssemblyName>
+    <RootNamespace>DesktopPresets.Setup</RootNamespace>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="..\DesktopPresets.App\Assets\app.ico" Link="Assets\app.ico" />
+    <Resource Include="..\DesktopPresets.App\Assets\icon.png" Link="Assets\icon.png" />
+    <EmbeddedResource Include="app-payload.zip" Condition="Exists('app-payload.zip')" />
+  </ItemGroup>
+
+</Project>

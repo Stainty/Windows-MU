@@ -7,6 +7,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{F2FB398E-262
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DesktopPresets.App", "src\DesktopPresets.App\DesktopPresets.App.csproj", "{C5304B66-5463-401F-A528-A1C575F90AD4}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DesktopPresets.Setup", "src\DesktopPresets.Setup\DesktopPresets.Setup.csproj", "{B2AD217A-74B7-41C3-8ACF-5843C65AFBB3}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -20,8 +22,13 @@ Global
 		{C5304B66-5463-401F-A528-A1C575F90AD4}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{C5304B66-5463-401F-A528-A1C575F90AD4}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{C5304B66-5463-401F-A528-A1C575F90AD4}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B2AD217A-74B7-41C3-8ACF-5843C65AFBB3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B2AD217A-74B7-41C3-8ACF-5843C65AFBB3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B2AD217A-74B7-41C3-8ACF-5843C65AFBB3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B2AD217A-74B7-41C3-8ACF-5843C65AFBB3}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{C5304B66-5463-401F-A528-A1C575F90AD4} = {F2FB398E-262D-4B7A-AFED-083C75943FC2}
+		{B2AD217A-74B7-41C3-8ACF-5843C65AFBB3} = {F2FB398E-262D-4B7A-AFED-083C75943FC2}
 	EndGlobalSection
 EndGlobal
