@@ -4,7 +4,6 @@ using System.Windows;
 using System.Windows.Controls;
 using DesktopPresets.App.Models;
 using DesktopPresets.App.Services;
-using MessageBox = System.Windows.MessageBox;
 using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
 using OpenFolderDialog = Microsoft.Win32.OpenFolderDialog;
 
@@ -137,7 +136,7 @@ public partial class LaunchActionDialog : Window
         var delayRaw = DelaySecondsTextBox.Text.Trim().Replace(',', '.');
         if (!double.TryParse(delayRaw, NumberStyles.Float, CultureInfo.InvariantCulture, out var delaySec) || delaySec < 0)
         {
-            MessageBox.Show("Задержка должна быть неотрицательным числом (в секундах).", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppMessageBox.Show("Задержка должна быть неотрицательным числом (в секундах).", Title, MessageBoxButton.OK, MessageBoxImage.Warning, this);
             DelaySecondsTextBox.Focus();
             return;
         }
@@ -151,7 +150,7 @@ public partial class LaunchActionDialog : Window
             var (isValid, _, error) = UrlLaunchService.ValidateHttpUrl(url);
             if (!isValid)
             {
-                MessageBox.Show(error ?? "Некорректный URL.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                AppMessageBox.Show(error ?? "Некорректный URL.", Title, MessageBoxButton.OK, MessageBoxImage.Warning, this);
                 UrlTextBox.Focus();
                 return;
             }
@@ -159,7 +158,7 @@ public partial class LaunchActionDialog : Window
             var name = UrlNameTextBox.Text.Trim();
             if (string.IsNullOrWhiteSpace(name))
             {
-                MessageBox.Show("Введите понятное название для URL-действия.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                AppMessageBox.Show("Введите понятное название для URL-действия.", Title, MessageBoxButton.OK, MessageBoxImage.Warning, this);
                 UrlNameTextBox.Focus();
                 return;
             }
@@ -176,7 +175,7 @@ public partial class LaunchActionDialog : Window
             var path = PathTextBox.Text.Trim();
             if (string.IsNullOrWhiteSpace(path))
             {
-                MessageBox.Show("Укажите путь к файлу.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                AppMessageBox.Show("Укажите путь к файлу.", Title, MessageBoxButton.OK, MessageBoxImage.Warning, this);
                 PathTextBox.Focus();
                 return;
             }

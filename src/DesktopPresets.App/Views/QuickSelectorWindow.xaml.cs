@@ -4,7 +4,6 @@ using DesktopPresets.App.Models;
 using DesktopPresets.App.Services;
 using Button = System.Windows.Controls.Button;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
-using MessageBox = System.Windows.MessageBox;
 
 namespace DesktopPresets.App.Views;
 
@@ -75,11 +74,12 @@ public partial class QuickSelectorWindow : Window
                         .Where(w => w.Status != Win32.WindowRestoreStatus.Restored)
                         .Select(w => $"• {w.Spec.DisplayName}: {w.Message}"));
 
-                MessageBox.Show(
+                AppMessageBox.Show(
                     $"Пресет «{preset.Name}» выполнен с замечаниями:\n\n{string.Join("\n", details)}",
                     "Desktop Presets",
                     MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
+                    MessageBoxImage.Warning,
+                    this);
             }
             else
             {

@@ -4,7 +4,6 @@ using System.Windows;
 using DesktopPresets.App.Models;
 using DesktopPresets.App.Services;
 using DesktopPresets.App.Win32;
-using MessageBox = System.Windows.MessageBox;
 using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
 
 namespace DesktopPresets.App.Views;
@@ -61,11 +60,12 @@ public partial class SnapshotWizardWindow : Window
         var (success, exePath, error) = ShortcutResolver.ResolveExecutablePath(dialog.FileName);
         if (!success)
         {
-            MessageBox.Show(
+            AppMessageBox.Show(
                 error ?? "Не удалось определить исполняемый файл.",
                 "Добавление приложения",
                 MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+                MessageBoxImage.Warning,
+                this);
             return;
         }
 
@@ -75,11 +75,12 @@ public partial class SnapshotWizardWindow : Window
 
         if (existingMatch is not null)
         {
-            var answer = MessageBox.Show(
+            var answer = AppMessageBox.Show(
                 $"Найдено открытое окно «{existingMatch.Title}» для этого приложения.\n\nНажмите «Да», чтобы выбрать его в списке, или «Нет», чтобы добавить новую запись без привязки к текущему окну.",
                 "Найдено открытое окно",
                 MessageBoxButton.YesNoCancel,
-                MessageBoxImage.Question);
+                MessageBoxImage.Question,
+                this);
 
             if (answer == MessageBoxResult.Cancel)
             {
@@ -125,11 +126,12 @@ public partial class SnapshotWizardWindow : Window
         var presetName = PresetNameTextBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(presetName))
         {
-            MessageBox.Show(
+            AppMessageBox.Show(
                 "Введите название пресета.",
                 "Проверка данных",
                 MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+                MessageBoxImage.Warning,
+                this);
             PresetNameTextBox.Focus();
             return;
         }
@@ -137,11 +139,12 @@ public partial class SnapshotWizardWindow : Window
         var selected = _windows.Where(w => w.IsSelected).Select(w => w.ToWindowSpec()).ToList();
         if (selected.Count == 0)
         {
-            MessageBox.Show(
+            AppMessageBox.Show(
                 "Выберите хотя бы одно окно для пресета.",
                 "Проверка данных",
                 MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+                MessageBoxImage.Warning,
+                this);
             return;
         }
 

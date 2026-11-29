@@ -1,5 +1,4 @@
 using System.Windows;
-using MessageBox = System.Windows.MessageBox;
 
 namespace DesktopPresets.App.Views;
 
@@ -28,11 +27,12 @@ public partial class TextPromptDialog : Window
         var value = InputTextBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(value))
         {
-            MessageBox.Show(
+            AppMessageBox.Show(
                 "Название не может быть пустым.",
                 Title,
                 MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+                MessageBoxImage.Warning,
+                this);
             InputTextBox.Focus();
             return;
         }

@@ -4,7 +4,6 @@ using DesktopPresets.App.Models;
 using DesktopPresets.App.Services;
 using DesktopPresets.App.Views;
 using Application = System.Windows.Application;
-using MessageBox = System.Windows.MessageBox;
 
 namespace DesktopPresets.App;
 
@@ -39,7 +38,7 @@ public partial class App : Application
         DispatcherUnhandledException += (_, args) =>
         {
             LoggingService.Error("Необработанное исключение UI", args.Exception);
-            MessageBox.Show(
+            AppMessageBox.Show(
                 $"Произошла непредвиденная ошибка: {args.Exception.Message}\nПодробности записаны в журнал: {LoggingService.LogFilePath}",
                 "Desktop Presets — ошибка",
                 MessageBoxButton.OK,
@@ -100,7 +99,7 @@ public partial class App : Application
 
         if (allWarnings.Count > 0)
         {
-            MessageBox.Show(
+            AppMessageBox.Show(
                 string.Join("\n\n", allWarnings),
                 "Desktop Presets — предупреждение",
                 MessageBoxButton.OK,

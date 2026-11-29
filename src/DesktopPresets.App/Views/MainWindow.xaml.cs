@@ -9,7 +9,6 @@ using DesktopPresets.App.Win32;
 using DragDrop = System.Windows.DragDrop;
 using DragDropEffects = System.Windows.DragDropEffects;
 using DragEventArgs = System.Windows.DragEventArgs;
-using MessageBox = System.Windows.MessageBox;
 using MouseEventArgs = System.Windows.Input.MouseEventArgs;
 using Point = System.Windows.Point;
 
@@ -229,11 +228,12 @@ public partial class MainWindow : Window
             return;
         }
 
-        var confirm = MessageBox.Show(
+        var confirm = AppMessageBox.Show(
             $"Удалить пресет «{selected.Name}»?",
             "Подтверждение удаления",
             MessageBoxButton.YesNo,
-            MessageBoxImage.Question);
+            MessageBoxImage.Question,
+            this);
 
         if (confirm != MessageBoxResult.Yes)
         {
@@ -267,11 +267,12 @@ public partial class MainWindow : Window
         var restoredCount = results.Count(r => r.Status == WindowRestoreStatus.Restored);
         var lines = results.Select(r => $"• {r.Spec.DisplayName}: {r.Message}");
 
-        MessageBox.Show(
+        AppMessageBox.Show(
             $"Восстановлено окон: {restoredCount} из {results.Count}\n\n{string.Join("\n", lines)}",
             $"Восстановление окон — {selected.Name}",
             MessageBoxButton.OK,
-            restoredCount == results.Count ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            restoredCount == results.Count ? MessageBoxImage.Information : MessageBoxImage.Warning,
+            this);
     }
 
     private void OnAddActionClick(object sender, RoutedEventArgs e)
@@ -373,11 +374,12 @@ public partial class MainWindow : Window
             ? _urlLaunchService.Launch(action)
             : _processLaunchService.Launch(action);
 
-        MessageBox.Show(
+        AppMessageBox.Show(
             result.Message,
             result.Success ? "Действие выполнено" : "Ошибка выполнения действия",
             MessageBoxButton.OK,
-            result.Success ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            result.Success ? MessageBoxImage.Information : MessageBoxImage.Warning,
+            this);
     }
 
     private void OnActionGridMouseDown(object sender, MouseButtonEventArgs e)
@@ -510,7 +512,7 @@ public partial class MainWindow : Window
             lines.Add("Пресет не содержит действий запуска и окон.");
         }
 
-        MessageBox.Show(
+        AppMessageBox.Show(
             string.Join("\n", lines),
             $"Итог активации — {report.PresetName}",
             MessageBoxButton.OK,
@@ -531,11 +533,12 @@ public partial class MainWindow : Window
             if (currentPinnedCount >= 6)
             {
                 QuickSelectorCheckBox.IsChecked = false;
-                MessageBox.Show(
+                AppMessageBox.Show(
                     "В быстром селекторе может быть закреплено не более 6 пресетов. Сначала снимите отметку с другого пресета.",
                     "Быстрый селектор",
                     MessageBoxButton.OK,
-                    MessageBoxImage.Information);
+                    MessageBoxImage.Information,
+                    this);
                 return;
             }
         }

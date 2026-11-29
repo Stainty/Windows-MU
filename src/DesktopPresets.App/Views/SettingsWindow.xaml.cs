@@ -4,7 +4,6 @@ using System.Windows;
 using System.Windows.Controls;
 using DesktopPresets.App.Models;
 using DesktopPresets.App.Services;
-using MessageBox = System.Windows.MessageBox;
 
 namespace DesktopPresets.App.Views;
 
@@ -88,11 +87,12 @@ public partial class SettingsWindow : Window
 
         if (autoStart && behavior == StartupBehavior.RunDefaultPreset && string.IsNullOrWhiteSpace(defaultPresetId))
         {
-            MessageBox.Show(
+            AppMessageBox.Show(
                 "Выберите пресет по умолчанию для автоматического запуска при входе в Windows.",
                 "Настройки",
                 MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+                MessageBoxImage.Warning,
+                this);
             return;
         }
 
@@ -109,11 +109,12 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(
+            AppMessageBox.Show(
                 $"Не удалось сохранить настройки: {ex.Message}",
                 "Ошибка сохранения",
                 MessageBoxButton.OK,
-                MessageBoxImage.Error);
+                MessageBoxImage.Error,
+                this);
         }
     }
 }
