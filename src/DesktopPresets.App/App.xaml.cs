@@ -106,6 +106,30 @@ public partial class App : Application
 
         var isAutostart = e.Args.Any(arg => string.Equals(arg, "--autostart", StringComparison.OrdinalIgnoreCase));
         LoggingService.Info($"Приложение запущено (autostart={isAutostart}, presets={_presetManager.Presets.Count}).");
+
+        if (!isAutostart && !_settings.FirstRunStartupPromptShown)
+        {
+            _settings.FirstRunStartupPromptShown = true;
+            _settingsService.Save(_settings);
+
+            if (!_startupService.IsFastStartupTaskEnabled() && !_startupService.IsEnabledInRegistry())
+            {
+                var answer = AppMessageBox.Show(
+                    "Включить быстрый запуск Desktop Presets при входе в Windows?\n\nБудет создана задача в Планировщике заданий (самый быстрый способ без 10-секундной задержки).",
+                    "Быстрый запуск",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question);
+
+                if (answer == MessageBoxResult.Yes)
+                {
+                    var (ok, msg) = _startupService.EnableFastStartupTask();
+                    if (!ok)
+                    {
+                        AppMessageBox.Show(msg, "Быстрый запуск", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    }
+                }
+            }
+        }
         if (isAutostart)
         {
             switch (_settings.StartupBehavior)

@@ -34,4 +34,9 @@ public sealed class AppSettings
     /// Идентификатор пресета по умолчанию (для режима RunDefaultPreset).
     /// </summary>
     public string? DefaultPresetId { get; set; }
+
+    /// <summary>
+    /// Показывалось ли первичное предложение включить быстрый запуск.
+    /// </summary>
+    public bool FirstRunStartupPromptShown { get; set; } = false;
 }
