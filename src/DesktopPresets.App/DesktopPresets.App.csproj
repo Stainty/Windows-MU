@@ -10,6 +10,7 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <PublishReadyToRun>true</PublishReadyToRun>
     <AssemblyName>DesktopPresets</AssemblyName>
     <RootNamespace>DesktopPresets.App</RootNamespace>
     <Version>0.1.0</Version>

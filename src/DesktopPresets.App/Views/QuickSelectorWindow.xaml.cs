@@ -29,7 +29,6 @@ public partial class QuickSelectorWindow : Window
         _onShowAllPresets = onShowAllPresets;
 
         InitializeComponent();
-        RefreshButtons();
     }
 
     public void RefreshButtons()

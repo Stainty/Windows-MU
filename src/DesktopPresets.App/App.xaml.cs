@@ -81,8 +81,6 @@ public partial class App : Application
         // Синхронизируем состояние настройки с реестром при старте.
         _settings.AutoStartEnabled = _startupService.IsEnabledInRegistry();
 
-        _mainWindow = new MainWindow(_presetManager, _activationCoordinator, OpenSettingsWindow, OpenSnapshotWizard, ShowQuickSelector);
-        _quickSelectorWindow = new QuickSelectorWindow(_presetManager, _activationCoordinator, ShowMainWindow);
         _trayService = new TrayService(
             onOpenQuickSelector: ShowQuickSelector,
             onOpenMainWindow: ShowMainWindow,
@@ -192,10 +190,7 @@ public partial class App : Application
 
     private void ShowQuickSelector()
     {
-        if (_quickSelectorWindow is null)
-        {
-            return;
-        }
+        _quickSelectorWindow ??= new QuickSelectorWindow(_presetManager, _activationCoordinator, ShowMainWindow);
 
         _quickSelectorWindow.RefreshButtons();
         if (!_quickSelectorWindow.IsVisible)
@@ -209,10 +204,7 @@ public partial class App : Application
 
     private void ShowMainWindow()
     {
-        if (_mainWindow is null)
-        {
-            return;
-        }
+        _mainWindow ??= new MainWindow(_presetManager, _activationCoordinator, OpenSettingsWindow, OpenSnapshotWizard, ShowQuickSelector);
 
         if (!_mainWindow.IsVisible)
         {
