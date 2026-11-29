@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Настройки — Desktop Presets"
         Icon="pack://application:,,,/Assets/app.ico"
-        Width="460"
+        Width="480"
         SizeToContent="Height"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
@@ -55,11 +55,40 @@
                 <Border Grid.Row="0" Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <CheckBox x:Name="AutoStartCheckBox"
-                                  Content="Запускать Desktop Presets вместе с Windows"
+                                  Content="Запускать Desktop Presets вместе с Windows (реестр Run)"
                                   FontSize="13"
-                                  Margin="0,0,0,14"
+                                  Margin="0,0,0,12"
                                   Checked="OnAutoStartChanged"
                                   Unchecked="OnAutoStartChanged"/>
+
+                        <!-- Быстрый запуск через Планировщик заданий -->
+                        <Border Background="{DynamicResource ThemeInnerPanelBackgroundBrush}"
+                                BorderBrush="{DynamicResource ThemeInnerPanelBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="12,10"
+                                Margin="0,0,0,14">
+                            <DockPanel LastChildFill="True">
+                                <Button x:Name="FastStartupButton"
+                                        DockPanel.Dock="Right"
+                                        Content="Быстрый запуск"
+                                        Margin="12,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Click="OnFastStartupClick"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Быстрый запуск (Планировщик заданий)"
+                                               FontSize="12.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource ThemeTextPrimaryBrush}"/>
+                                    <TextBlock x:Name="FastStartupStatusText"
+                                               Text="Статус: не настроен"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                               Margin="0,2,0,0"
+                                               TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
 
                         <TextBlock Text="Действие после входа в Windows:"
                                    FontSize="12.5"
@@ -79,7 +108,7 @@
                                   DisplayMemberPath="Name"
                                   SelectedValuePath="Id"/>
 
-                        <TextBlock Text="Автозапуск по умолчанию выключен и не требует прав администратора."
+                        <TextBlock Text="Для создания задачи в Планировщике заданий Windows может запросить подтверждение администратора (UAC), но сама программа всегда запускается с обычными правами."
                                    FontSize="11.5"
                                    Foreground="{DynamicResource ThemeTextMutedBrush}"
                                    Margin="0,12,0,0"
