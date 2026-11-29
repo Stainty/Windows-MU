@@ -216,6 +216,18 @@
         </Grid>
 
         <DockPanel Grid.Row="2" Margin="0,12,0,0" LastChildFill="False">
+            <Button x:Name="ActivatePresetButton"
+                    Content="Запустить пресет"
+                    DockPanel.Dock="Left"
+                    Margin="0,0,8,0"
+                    FontWeight="SemiBold"
+                    Click="OnActivatePresetClick"/>
+            <Button x:Name="CancelActivationButton"
+                    Content="Отменить"
+                    DockPanel.Dock="Left"
+                    Margin="0,0,12,0"
+                    IsEnabled="False"
+                    Click="OnCancelActivationClick"/>
             <Button Content="Создать из рабочего стола"
                     DockPanel.Dock="Left"
                     Margin="0,0,8,0"
@@ -223,6 +235,12 @@
             <Button Content="Настройки"
                     DockPanel.Dock="Left"
                     Click="OnSettingsClick"/>
+            <TextBlock x:Name="ActivationStatusText"
+                       DockPanel.Dock="Left"
+                       VerticalAlignment="Center"
+                       Margin="12,0,0,0"
+                       FontSize="12"
+                       Foreground="#475569"/>
             <Button Content="Свернуть в трей"
                     DockPanel.Dock="Right"
                     Click="OnHideToTrayClick"/>

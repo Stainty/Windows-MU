@@ -21,17 +21,24 @@ namespace DesktopPresets.App.Views;
 public partial class MainWindow : Window
 {
     private readonly PresetManager _presetManager;
+    private readonly ActivationCoordinator _activationCoordinator;
     private readonly ProcessLaunchService _processLaunchService = new();
     private readonly UrlLaunchService _urlLaunchService = new();
     private readonly WindowPlacementService _windowPlacementService = new();
     private readonly Action _onOpenSettings;
     private readonly Action _onCreateSnapshot;
+    private CancellationTokenSource? _activationCts;
     private bool _allowClose;
     private Point _dragStartPoint;
 
-    public MainWindow(PresetManager presetManager, Action onOpenSettings, Action onCreateSnapshot)
+    public MainWindow(
+        PresetManager presetManager,
+        ActivationCoordinator activationCoordinator,
+        Action onOpenSettings,
+        Action onCreateSnapshot)
     {
         _presetManager = presetManager;
+        _activationCoordinator = activationCoordinator;
         _onOpenSettings = onOpenSettings;
         _onCreateSnapshot = onCreateSnapshot;
         InitializeComponent();
@@ -104,6 +111,7 @@ public partial class MainWindow : Window
         DuplicateButton.IsEnabled = hasPreset;
         DeleteButton.IsEnabled = hasPreset;
         AddActionButton.IsEnabled = hasPreset;
+        ActivatePresetButton.IsEnabled = hasPreset && _activationCts is null;
         RestoreWindowsButton.IsEnabled = selected is { Windows.Count: > 0 };
 
         if (selected is null)
@@ -430,6 +438,76 @@ public partial class MainWindow : Window
             child = VisualTreeHelper.GetParent(child);
         }
         return null;
+    }
+
+    private async void OnActivatePresetClick(object sender, RoutedEventArgs e)
+    {
+        if (PresetsListBox.SelectedItem is not Preset selected || _activationCts is not null)
+        {
+            return;
+        }
+
+        _activationCts = new CancellationTokenSource();
+        ActivatePresetButton.IsEnabled = false;
+        CancelActivationButton.IsEnabled = true;
+
+        var progress = new Progress<string>(msg => ActivationStatusText.Text = msg);
+
+        try
+        {
+            var report = await _activationCoordinator.ActivateAsync(selected, progress, _activationCts.Token);
+            ShowActivationReport(report);
+        }
+        finally
+        {
+            _activationCts.Dispose();
+            _activationCts = null;
+            CancelActivationButton.IsEnabled = false;
+            ActivatePresetButton.IsEnabled = PresetsListBox.SelectedItem is Preset;
+        }
+    }
+
+    private void OnCancelActivationClick(object sender, RoutedEventArgs e)
+    {
+        _activationCts?.Cancel();
+        CancelActivationButton.IsEnabled = false;
+        ActivationStatusText.Text = "Отмена активации…";
+    }
+
+    private static void ShowActivationReport(ActivationReport report)
+    {
+        var lines = new List<string>();
+        if (report.WasCancelled)
+        {
+            lines.Add("Активация была отменена пользователем.");
+        }
+
+        if (report.ActionResults.Count > 0)
+        {
+            lines.Add("Действия запуска:");
+            lines.AddRange(report.ActionResults.Select(a => $"• {a.Title} ({a.Kind}): {a.Message}"));
+        }
+
+        if (report.WindowResults.Count > 0)
+        {
+            if (lines.Count > 0)
+            {
+                lines.Add(string.Empty);
+            }
+            lines.Add("Размещение окон:");
+            lines.AddRange(report.WindowResults.Select(w => $"• {w.Spec.DisplayName}: {w.Message}"));
+        }
+
+        if (lines.Count == 0)
+        {
+            lines.Add("Пресет не содержит действий запуска и окон.");
+        }
+
+        MessageBox.Show(
+            string.Join("\n", lines),
+            $"Итог активации — {report.PresetName}",
+            MessageBoxButton.OK,
+            report.HasErrors ? MessageBoxImage.Warning : MessageBoxImage.Information);
     }
 
     private void OnCreateSnapshotClick(object sender, RoutedEventArgs e)

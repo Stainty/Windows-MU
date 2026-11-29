@@ -24,6 +24,7 @@ public partial class App : Application
     private StartupService _startupService = null!;
     private PresetRepository _presetRepository = null!;
     private PresetManager _presetManager = null!;
+    private ActivationCoordinator _activationCoordinator = null!;
     private TrayService? _trayService;
     private AppSettings _settings = null!;
     private MainWindow? _mainWindow;
@@ -49,6 +50,7 @@ public partial class App : Application
         _startupService = new StartupService();
         _presetRepository = new PresetRepository();
         _presetManager = new PresetManager(_presetRepository);
+        _activationCoordinator = new ActivationCoordinator();
 
         var (loadedSettings, warning) = _settingsService.Load();
         _settings = loadedSettings;
@@ -58,7 +60,7 @@ public partial class App : Application
         // Синхронизируем состояние настройки с реестром при старте.
         _settings.AutoStartEnabled = _startupService.IsEnabledInRegistry();
 
-        _mainWindow = new MainWindow(_presetManager, OpenSettingsWindow, OpenSnapshotWizard);
+        _mainWindow = new MainWindow(_presetManager, _activationCoordinator, OpenSettingsWindow, OpenSnapshotWizard);
         _trayService = new TrayService(
             onOpenMainWindow: ShowMainWindow,
             onCreateSnapshot: OpenSnapshotWizard,
