@@ -14,12 +14,13 @@ public sealed class TrayService : IDisposable
     private readonly Icon _trayIcon;
     private IntPtr _iconHandle;
 
-    public TrayService(Action onOpenMainWindow, Action onOpenSettings, Action onExit)
+    public TrayService(Action onOpenMainWindow, Action onCreateSnapshot, Action onOpenSettings, Action onExit)
     {
         _trayIcon = CreateTrayIcon(out _iconHandle);
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Открыть окно пресетов", null, (_, _) => onOpenMainWindow());
+        menu.Items.Add("Создать из текущего рабочего стола", null, (_, _) => onCreateSnapshot());
         menu.Items.Add("Настройки", null, (_, _) => onOpenSettings());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Выход", null, (_, _) => onExit());

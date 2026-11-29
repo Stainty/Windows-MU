@@ -46,6 +46,10 @@
         </Border>
 
         <DockPanel Grid.Row="2" Margin="0,12,0,0" LastChildFill="False">
+            <Button Content="Создать из рабочего стола"
+                    DockPanel.Dock="Left"
+                    Margin="0,0,8,0"
+                    Click="OnCreateSnapshotClick"/>
             <Button Content="Настройки"
                     DockPanel.Dock="Left"
                     Click="OnSettingsClick"/>

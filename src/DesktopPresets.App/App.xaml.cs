@@ -26,6 +26,7 @@ public partial class App : Application
     private AppSettings _settings = null!;
     private MainWindow? _mainWindow;
     private SettingsWindow? _settingsWindow;
+    private SnapshotWizardWindow? _snapshotWizardWindow;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -51,9 +52,10 @@ public partial class App : Application
         // Синхронизируем состояние настройки с реестром при старте.
         _settings.AutoStartEnabled = _startupService.IsEnabledInRegistry();
 
-        _mainWindow = new MainWindow(OpenSettingsWindow);
+        _mainWindow = new MainWindow(OpenSettingsWindow, OpenSnapshotWizard);
         _trayService = new TrayService(
             onOpenMainWindow: ShowMainWindow,
+            onCreateSnapshot: OpenSnapshotWizard,
             onOpenSettings: OpenSettingsWindow,
             onExit: ExitApplication);
 
@@ -136,6 +138,24 @@ public partial class App : Application
         _mainWindow.Topmost = true;
         _mainWindow.Topmost = false;
         _mainWindow.Focus();
+    }
+
+    private void OpenSnapshotWizard()
+    {
+        if (_snapshotWizardWindow is { IsVisible: true })
+        {
+            _snapshotWizardWindow.Activate();
+            return;
+        }
+
+        _snapshotWizardWindow = new SnapshotWizardWindow();
+        if (_mainWindow is { IsVisible: true })
+        {
+            _snapshotWizardWindow.Owner = _mainWindow;
+        }
+
+        _snapshotWizardWindow.ShowDialog();
+        _snapshotWizardWindow = null;
     }
 
     private void OpenSettingsWindow()

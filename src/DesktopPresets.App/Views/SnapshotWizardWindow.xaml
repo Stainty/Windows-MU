@@ -1,0 +1,125 @@
+<Window x:Class="DesktopPresets.App.Views.SnapshotWizardWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Создать из текущего рабочего стола — Desktop Presets"
+        Width="920"
+        Height="560"
+        MinWidth="760"
+        MinHeight="440"
+        WindowStartupLocation="CenterOwner"
+        Background="#F8FAFC">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="Снимок текущего рабочего стола"
+                       FontSize="18"
+                       FontWeight="SemiBold"
+                       Foreground="#0F172A"/>
+            <TextBlock Text="Выберите окна, которые нужно включить в пресет, при необходимости переименуйте их или добавьте приложение вручную."
+                       FontSize="12"
+                       Foreground="#64748B"
+                       Margin="0,2,0,0"/>
+        </StackPanel>
+
+        <DockPanel Grid.Row="1" Margin="0,0,0,10" LastChildFill="False">
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                <TextBlock Text="Название пресета:"
+                           VerticalAlignment="Center"
+                           FontSize="13"
+                           Margin="0,0,8,0"/>
+                <TextBox x:Name="PresetNameTextBox"
+                         Width="240"
+                         Padding="6,4"
+                         FontSize="13"
+                         Text="Новый пресет"/>
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                <Button Content="Добавить вручную (.exe / .lnk)…"
+                        Margin="0,0,8,0"
+                        Click="OnAddManualClick"/>
+                <Button Content="Обновить список окон"
+                        Click="OnRefreshClick"/>
+            </StackPanel>
+        </DockPanel>
+
+        <DataGrid x:Name="WindowsGrid"
+                  Grid.Row="2"
+                  AutoGenerateColumns="False"
+                  CanUserAddRows="False"
+                  CanUserDeleteRows="False"
+                  SelectionMode="Single"
+                  HeadersVisibility="Column"
+                  GridLinesVisibility="Horizontal"
+                  HorizontalGridLinesBrush="#E2E8F0"
+                  Background="White"
+                  BorderBrush="#CBD5E1"
+                  BorderThickness="1"
+                  RowHeight="32">
+            <DataGrid.Columns>
+                <DataGridCheckBoxColumn Header="Вкл."
+                                        Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}"
+                                        Width="48"/>
+                <DataGridTemplateColumn Header="" Width="32" IsReadOnly="True">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <Image Source="{Binding Icon}"
+                                   Width="18"
+                                   Height="18"
+                                   VerticalAlignment="Center"
+                                   HorizontalAlignment="Center"/>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Название в пресете"
+                                    Binding="{Binding DisplayName, UpdateSourceTrigger=PropertyChanged}"
+                                    Width="180"/>
+                <DataGridTextColumn Header="Заголовок окна"
+                                    Binding="{Binding Title}"
+                                    IsReadOnly="True"
+                                    Width="200"/>
+                <DataGridTextColumn Header="Процесс"
+                                    Binding="{Binding ProcessName}"
+                                    IsReadOnly="True"
+                                    Width="110"/>
+                <DataGridTextColumn Header="Монитор"
+                                    Binding="{Binding MonitorLabel}"
+                                    IsReadOnly="True"
+                                    Width="170"/>
+                <DataGridTextColumn Header="Состояние"
+                                    Binding="{Binding ShowStateText}"
+                                    IsReadOnly="True"
+                                    Width="110"/>
+                <DataGridCheckBoxColumn Header="Автозапуск"
+                                        Binding="{Binding AutoLaunchIfMissing, UpdateSourceTrigger=PropertyChanged}"
+                                        Width="80"/>
+                <DataGridTextColumn Header="Путь к EXE"
+                                    Binding="{Binding ExecutablePath}"
+                                    IsReadOnly="True"
+                                    Width="260"/>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <DockPanel Grid.Row="3" Margin="0,12,0,0" LastChildFill="False">
+            <TextBlock x:Name="StatusTextBlock"
+                       DockPanel.Dock="Left"
+                       VerticalAlignment="Center"
+                       FontSize="12"
+                       Foreground="#475569"/>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Content="Отмена"
+                        Margin="0,0,8,0"
+                        IsCancel="True"/>
+                <Button Content="Подтвердить выбор"
+                        IsDefault="True"
+                        Click="OnConfirmClick"/>
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</Window>

@@ -1,0 +1,163 @@
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Windows;
+using DesktopPresets.App.Models;
+using DesktopPresets.App.Services;
+using DesktopPresets.App.Win32;
+using MessageBox = System.Windows.MessageBox;
+using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
+
+namespace DesktopPresets.App.Views;
+
+/// <summary>
+/// Мастер «Создать из текущего рабочего стола» с предпросмотром и ручным добавлением.
+/// </summary>
+public partial class SnapshotWizardWindow : Window
+{
+    private readonly WindowDiscovery _windowDiscovery = new();
+    private readonly ObservableCollection<DiscoveredWindow> _windows = [];
+
+    public string ConfirmedPresetName { get; private set; } = string.Empty;
+    public IReadOnlyList<WindowSpec> ConfirmedWindows { get; private set; } = [];
+
+    public SnapshotWizardWindow()
+    {
+        InitializeComponent();
+        WindowsGrid.ItemsSource = _windows;
+        RefreshWindows();
+    }
+
+    private void RefreshWindows()
+    {
+        _windows.Clear();
+        var discovered = _windowDiscovery.DiscoverUserWindows();
+        foreach (var item in discovered)
+        {
+            _windows.Add(item);
+        }
+
+        StatusTextBlock.Text = $"Найдено пользовательских окон: {_windows.Count}";
+    }
+
+    private void OnRefreshClick(object sender, RoutedEventArgs e)
+    {
+        RefreshWindows();
+    }
+
+    private void OnAddManualClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Выберите приложение (.exe) или ярлык (.lnk)",
+            Filter = "Приложения и ярлыки (*.exe;*.lnk)|*.exe;*.lnk|Все файлы (*.*)|*.*",
+            CheckFileExists = true
+        };
+
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        var (success, exePath, error) = ShortcutResolver.ResolveExecutablePath(dialog.FileName);
+        if (!success)
+        {
+            MessageBox.Show(
+                error ?? "Не удалось определить исполняемый файл.",
+                "Добавление приложения",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
+
+        // Проверяем, есть ли уже открытое окно этого приложения в списке.
+        var existingMatch = _windows.FirstOrDefault(w =>
+            string.Equals(w.ExecutablePath, exePath, StringComparison.OrdinalIgnoreCase));
+
+        if (existingMatch is not null)
+        {
+            var answer = MessageBox.Show(
+                $"Найдено открытое окно «{existingMatch.Title}» для этого приложения.\n\nНажмите «Да», чтобы выбрать его в списке, или «Нет», чтобы добавить новую запись без привязки к текущему окну.",
+                "Найдено открытое окно",
+                MessageBoxButton.YesNoCancel,
+                MessageBoxImage.Question);
+
+            if (answer == MessageBoxResult.Cancel)
+            {
+                return;
+            }
+
+            if (answer == MessageBoxResult.Yes)
+            {
+                existingMatch.IsSelected = true;
+                WindowsGrid.SelectedItem = existingMatch;
+                WindowsGrid.ScrollIntoView(existingMatch);
+                WindowsGrid.Items.Refresh();
+                return;
+            }
+        }
+
+        var processName = Path.GetFileNameWithoutExtension(exePath);
+        var manualItem = new DiscoveredWindow
+        {
+            Hwnd = IntPtr.Zero,
+            ProcessId = 0,
+            Title = "(Добавлено вручную)",
+            DisplayName = processName,
+            ProcessName = processName,
+            ExecutablePath = exePath,
+            ClassName = string.Empty,
+            MonitorDeviceName = string.Empty,
+            MonitorLabel = "Основной монитор",
+            WorkAreaRelativeBounds = new RelativeBounds { X = 0.05, Y = 0.05, Width = 0.75, Height = 0.85 },
+            ShowState = WindowShowState.Normal,
+            IsSelected = true,
+            AutoLaunchIfMissing = true
+        };
+
+        _windows.Add(manualItem);
+        WindowsGrid.SelectedItem = manualItem;
+        WindowsGrid.ScrollIntoView(manualItem);
+        StatusTextBlock.Text = $"Добавлено вручную: {processName} (всего в списке: {_windows.Count})";
+    }
+
+    private void OnConfirmClick(object sender, RoutedEventArgs e)
+    {
+        var presetName = PresetNameTextBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(presetName))
+        {
+            MessageBox.Show(
+                "Введите название пресета.",
+                "Проверка данных",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            PresetNameTextBox.Focus();
+            return;
+        }
+
+        var selected = _windows.Where(w => w.IsSelected).Select(w => w.ToWindowSpec()).ToList();
+        if (selected.Count == 0)
+        {
+            MessageBox.Show(
+                "Выберите хотя бы одно окно для пресета.",
+                "Проверка данных",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
+
+        ConfirmedPresetName = presetName;
+        ConfirmedWindows = selected;
+
+        var previewLines = selected.Take(8).Select(w => $"• {w.DisplayName} ({w.ProcessName})");
+        var extra = selected.Count > 8 ? $"\n… и ещё {selected.Count - 8}" : string.Empty;
+
+        MessageBox.Show(
+            $"Пресет «{presetName}» готов (выбрано окон: {selected.Count}):\n\n{string.Join("\n", previewLines)}{extra}\n\nСохранение пресетов в JSON будет добавлено на Stage 3.",
+            "Предпросмотр пресета",
+            MessageBoxButton.OK,
+            MessageBoxImage.Information);
+
+        DialogResult = true;
+        Close();
+    }
+}

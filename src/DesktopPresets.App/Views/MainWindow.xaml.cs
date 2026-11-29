@@ -9,11 +9,13 @@ namespace DesktopPresets.App.Views;
 public partial class MainWindow : Window
 {
     private readonly Action _onOpenSettings;
+    private readonly Action _onCreateSnapshot;
     private bool _allowClose;
 
-    public MainWindow(Action onOpenSettings)
+    public MainWindow(Action onOpenSettings, Action onCreateSnapshot)
     {
         _onOpenSettings = onOpenSettings;
+        _onCreateSnapshot = onCreateSnapshot;
         InitializeComponent();
 
         TemporaryPresetsList.ItemsSource = new[]
@@ -39,6 +41,11 @@ public partial class MainWindow : Window
         }
 
         base.OnClosing(e);
+    }
+
+    private void OnCreateSnapshotClick(object sender, RoutedEventArgs e)
+    {
+        _onCreateSnapshot();
     }
 
     private void OnSettingsClick(object sender, RoutedEventArgs e)
