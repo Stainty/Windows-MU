@@ -63,6 +63,8 @@ public partial class App : Application
             return;
         }
 
+        ThemeManager.ApplyDarkTheme();
+
         _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateEventName);
         StartActivationListener();
 

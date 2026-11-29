@@ -1,7 +1,7 @@
 using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Runtime.InteropServices;
+using System.Windows;
 using System.Windows.Forms;
+using Application = System.Windows.Application;
 
 namespace DesktopPresets.App.Services;
 
@@ -12,7 +12,6 @@ public sealed class TrayService : IDisposable
 {
     private readonly NotifyIcon _notifyIcon;
     private readonly Icon _trayIcon;
-    private IntPtr _iconHandle;
 
     public TrayService(
         Action onOpenQuickSelector,
@@ -21,7 +20,7 @@ public sealed class TrayService : IDisposable
         Action onOpenSettings,
         Action onExit)
     {
-        _trayIcon = CreateTrayIcon(out _iconHandle);
+        _trayIcon = LoadAppIcon();
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Открыть быстрый селектор", null, (_, _) => onOpenQuickSelector());
@@ -47,49 +46,24 @@ public sealed class TrayService : IDisposable
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
         _trayIcon.Dispose();
+    }
 
-        if (_iconHandle != IntPtr.Zero)
+    private static Icon LoadAppIcon()
+    {
+        try
         {
-            DestroyIcon(_iconHandle);
-            _iconHandle = IntPtr.Zero;
+            var streamInfo = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.ico"));
+            if (streamInfo is not null)
+            {
+                using var stream = streamInfo.Stream;
+                return new Icon(stream);
+            }
         }
-    }
+        catch
+        {
+            // Fallback на системную иконку при ошибке загрузки ресурса.
+        }
 
-    private static Icon CreateTrayIcon(out IntPtr hIcon)
-    {
-        using var bitmap = new Bitmap(32, 32);
-        using var g = Graphics.FromImage(bitmap);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.Clear(Color.Transparent);
-
-        using var bgBrush = new SolidBrush(Color.FromArgb(255, 37, 99, 235));
-        using var tileBrush = new SolidBrush(Color.White);
-
-        g.FillRoundedRectangle(bgBrush, 1, 1, 30, 30, 6);
-        g.FillRoundedRectangle(tileBrush, 6, 6, 9, 9, 2);
-        g.FillRoundedRectangle(tileBrush, 17, 6, 9, 9, 2);
-        g.FillRoundedRectangle(tileBrush, 6, 17, 9, 9, 2);
-        g.FillRoundedRectangle(tileBrush, 17, 17, 9, 9, 2);
-
-        hIcon = bitmap.GetHicon();
-        return Icon.FromHandle(hIcon);
-    }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool DestroyIcon(IntPtr hIcon);
-}
-
-internal static class GraphicsExtensions
-{
-    public static void FillRoundedRectangle(this Graphics g, Brush brush, float x, float y, float width, float height, float radius)
-    {
-        using var path = new GraphicsPath();
-        var diameter = radius * 2;
-        path.AddArc(x, y, diameter, diameter, 180, 90);
-        path.AddArc(x + width - diameter, y, diameter, diameter, 270, 90);
-        path.AddArc(x + width - diameter, y + height - diameter, diameter, diameter, 0, 90);
-        path.AddArc(x, y + height - diameter, diameter, diameter, 90, 90);
-        path.CloseFigure();
-        g.FillPath(brush, path);
+        return (Icon)SystemIcons.Application.Clone();
     }
 }
