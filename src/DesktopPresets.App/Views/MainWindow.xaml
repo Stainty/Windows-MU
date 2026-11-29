@@ -1,0 +1,57 @@
+<Window x:Class="DesktopPresets.App.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Desktop Presets"
+        Width="440"
+        Height="360"
+        MinWidth="380"
+        MinHeight="300"
+        WindowStartupLocation="CenterScreen"
+        Background="#F8FAFC">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="Desktop Presets"
+                       FontSize="20"
+                       FontWeight="SemiBold"
+                       Foreground="#0F172A"/>
+            <TextBlock Text="Временный список пресетов (Stage 1 — каркас и системный трей)"
+                       FontSize="12"
+                       Foreground="#64748B"
+                       Margin="0,2,0,0"/>
+        </StackPanel>
+
+        <Border Grid.Row="1"
+                Background="White"
+                BorderBrush="#E2E8F0"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="8">
+            <ListBox x:Name="TemporaryPresetsList"
+                     BorderThickness="0"
+                     Background="Transparent"
+                     FontSize="14">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Padding" Value="10,8"/>
+                        <Setter Property="Margin" Value="0,2"/>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+            </ListBox>
+        </Border>
+
+        <DockPanel Grid.Row="2" Margin="0,12,0,0" LastChildFill="False">
+            <Button Content="Настройки"
+                    DockPanel.Dock="Left"
+                    Click="OnSettingsClick"/>
+            <Button Content="Свернуть в трей"
+                    DockPanel.Dock="Right"
+                    Click="OnHideToTrayClick"/>
+        </DockPanel>
+    </Grid>
+</Window>

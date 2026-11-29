@@ -1,0 +1,174 @@
+using System.Threading;
+using System.Windows;
+using DesktopPresets.App.Models;
+using DesktopPresets.App.Services;
+using DesktopPresets.App.Views;
+using Application = System.Windows.Application;
+using MessageBox = System.Windows.MessageBox;
+
+namespace DesktopPresets.App;
+
+/// <summary>
+/// Точка входа приложения: single-instance, трей, настройки и жизненный цикл.
+/// </summary>
+public partial class App : Application
+{
+    private const string MutexName = @"Local\DesktopPresets_SingleInstance_Mutex";
+    private const string ActivateEventName = @"Local\DesktopPresets_Activate_Event";
+
+    private Mutex? _instanceMutex;
+    private EventWaitHandle? _activateEvent;
+    private CancellationTokenSource? _activationListenerCts;
+
+    private SettingsService _settingsService = null!;
+    private StartupService _startupService = null!;
+    private TrayService? _trayService;
+    private AppSettings _settings = null!;
+    private MainWindow? _mainWindow;
+    private SettingsWindow? _settingsWindow;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        _instanceMutex = new Mutex(initiallyOwned: true, MutexName, out var createdNew);
+        if (!createdNew)
+        {
+            SignalExistingInstance();
+            Shutdown();
+            return;
+        }
+
+        _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateEventName);
+        StartActivationListener();
+
+        _settingsService = new SettingsService();
+        _startupService = new StartupService();
+
+        var (loadedSettings, warning) = _settingsService.Load();
+        _settings = loadedSettings;
+
+        // Синхронизируем состояние настройки с реестром при старте.
+        _settings.AutoStartEnabled = _startupService.IsEnabledInRegistry();
+
+        _mainWindow = new MainWindow(OpenSettingsWindow);
+        _trayService = new TrayService(
+            onOpenMainWindow: ShowMainWindow,
+            onOpenSettings: OpenSettingsWindow,
+            onExit: ExitApplication);
+
+        if (!string.IsNullOrWhiteSpace(warning))
+        {
+            MessageBox.Show(
+                warning,
+                "Desktop Presets — предупреждение",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+
+        var isAutostart = e.Args.Any(arg => string.Equals(arg, "--autostart", StringComparison.OrdinalIgnoreCase));
+        if (!isAutostart || _settings.StartupBehavior == StartupBehavior.ShowQuickSelector)
+        {
+            ShowMainWindow();
+        }
+    }
+
+    private void StartActivationListener()
+    {
+        _activationListenerCts = new CancellationTokenSource();
+        var token = _activationListenerCts.Token;
+
+        var thread = new Thread(() =>
+        {
+            WaitHandle[] handles = [_activateEvent!, token.WaitHandle];
+            while (!token.IsCancellationRequested)
+            {
+                var index = WaitHandle.WaitAny(handles);
+                if (index == 0)
+                {
+                    Dispatcher.BeginInvoke(ShowMainWindow);
+                }
+                else
+                {
+                    break;
+                }
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "SingleInstanceActivationListener"
+        };
+
+        thread.Start();
+    }
+
+    private static void SignalExistingInstance()
+    {
+        try
+        {
+            using var existingEvent = EventWaitHandle.OpenExisting(ActivateEventName);
+            existingEvent.Set();
+        }
+        catch
+        {
+            // Если первый экземпляр ещё завершается или не создал событие, просто выходим.
+        }
+    }
+
+    private void ShowMainWindow()
+    {
+        if (_mainWindow is null)
+        {
+            return;
+        }
+
+        if (!_mainWindow.IsVisible)
+        {
+            _mainWindow.Show();
+        }
+
+        if (_mainWindow.WindowState == WindowState.Minimized)
+        {
+            _mainWindow.WindowState = WindowState.Normal;
+        }
+
+        _mainWindow.Activate();
+        _mainWindow.Topmost = true;
+        _mainWindow.Topmost = false;
+        _mainWindow.Focus();
+    }
+
+    private void OpenSettingsWindow()
+    {
+        if (_settingsWindow is { IsVisible: true })
+        {
+            _settingsWindow.Activate();
+            return;
+        }
+
+        _settingsWindow = new SettingsWindow(_settings, _settingsService, _startupService);
+        if (_mainWindow is { IsVisible: true })
+        {
+            _settingsWindow.Owner = _mainWindow;
+        }
+
+        _settingsWindow.ShowDialog();
+        _settingsWindow = null;
+    }
+
+    private void ExitApplication()
+    {
+        _activationListenerCts?.Cancel();
+        _trayService?.Dispose();
+        _trayService = null;
+
+        _mainWindow?.AllowClose();
+        _mainWindow?.Close();
+
+        _activateEvent?.Dispose();
+        _instanceMutex?.ReleaseMutex();
+        _instanceMutex?.Dispose();
+
+        Shutdown();
+    }
+}
