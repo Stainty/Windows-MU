@@ -63,9 +63,15 @@
                   BorderThickness="1"
                   RowHeight="32">
             <DataGrid.Columns>
-                <DataGridCheckBoxColumn Header="Вкл."
-                                        Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}"
-                                        Width="48"/>
+                <DataGridTemplateColumn Header="Вкл." Width="48">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"/>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
                 <DataGridTemplateColumn Header="" Width="32" IsReadOnly="True">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
@@ -96,9 +102,15 @@
                                     Binding="{Binding ShowStateText}"
                                     IsReadOnly="True"
                                     Width="110"/>
-                <DataGridCheckBoxColumn Header="Автозапуск"
-                                        Binding="{Binding AutoLaunchIfMissing, UpdateSourceTrigger=PropertyChanged}"
-                                        Width="80"/>
+                <DataGridTemplateColumn Header="Автозапуск" Width="80">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <CheckBox IsChecked="{Binding AutoLaunchIfMissing, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"/>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
                 <DataGridTextColumn Header="Путь к EXE"
                                     Binding="{Binding ExecutablePath}"
                                     IsReadOnly="True"
