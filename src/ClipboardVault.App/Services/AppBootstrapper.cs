@@ -37,6 +37,7 @@ public sealed class AppBootstrapper : IDisposable
     private AppSettings _settings;
     private MainWindow? _mainWindow;
     private HistoryWindow? _historyWindow;
+    private QuickClipboardWindow? _quickClipboardWindow;
     private SettingsWindow? _settingsWindow;
     private bool _isShuttingDown;
     private bool _isUnlockDialogOpen;
@@ -104,6 +105,7 @@ public sealed class AppBootstrapper : IDisposable
             _historyService.ClearInMemory();
             _historyWindow?.ClearHistoryView();
             _historyWindow?.Hide();
+            _quickClipboardWindow?.Hide();
             _mainWindow?.Hide();
             UpdateTrayVaultState();
             _trayService.ShowNotification("Clipboard Vault", "Хранилище заблокировано.");
@@ -325,7 +327,7 @@ public sealed class AppBootstrapper : IDisposable
 
     private void OnHotkeyPressed(object? sender, HotkeyAction action)
     {
-        IntPtr targetWindow = action is HotkeyAction.PasteLatest or HotkeyAction.OpenHistory
+        IntPtr targetWindow = action is HotkeyAction.PasteLatest or HotkeyAction.OpenHistory or HotkeyAction.OpenQuickClipboard
             ? _foregroundWindowService.GetCurrentForegroundWindow()
             : IntPtr.Zero;
 
@@ -354,6 +356,9 @@ public sealed class AppBootstrapper : IDisposable
                     break;
                 case HotkeyAction.OpenHistory:
                     ShowHistoryWindow(targetWindow);
+                    break;
+                case HotkeyAction.OpenQuickClipboard:
+                    ShowQuickClipboardWindow(targetWindow);
                     break;
             }
         });
@@ -603,6 +608,24 @@ public sealed class AppBootstrapper : IDisposable
         _historyWindow.ShowForTarget(targetWindow, _historyService.Entries);
     }
 
+    private void ShowQuickClipboardWindow(IntPtr targetWindow)
+    {
+        if (_isShuttingDown)
+        {
+            return;
+        }
+
+        EnsureHistoryLoaded();
+
+        if (_quickClipboardWindow is null)
+        {
+            _quickClipboardWindow = new QuickClipboardWindow();
+            _quickClipboardWindow.ConfigureHandler(PasteEntryToTargetAsync);
+        }
+
+        _quickClipboardWindow.ShowNearCursor(targetWindow, _historyService.Entries);
+    }
+
     private void RefreshMainWindowOnly()
     {
         IReadOnlyList<ClipboardEntry> entries = _historyService.Entries;
@@ -640,6 +663,12 @@ public sealed class AppBootstrapper : IDisposable
         }
 
         _isShuttingDown = true;
+
+        if (_quickClipboardWindow is not null)
+        {
+            _quickClipboardWindow.AllowClose = true;
+            _quickClipboardWindow.Close();
+        }
 
         if (_historyWindow is not null)
         {

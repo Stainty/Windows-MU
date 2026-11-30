@@ -49,7 +49,7 @@ public partial class MainWindow : Window
         VaultStatusTextBlock.Text =
             $"Хранилище: {stateLabel} • Режим: {modeLabel} • Записей: {entryCount}\n" +
             $"Объём: {FormatBytes(usage.UsedBytes)} / {FormatBytes(usage.LimitBytes)} (свободно: {FormatBytes(usage.FreeBytes)}){overLimitNote}\n" +
-            $"Клавиши: {settings.SaveClipboardHotkey.DisplayName} / {settings.PasteLatestHotkey.DisplayName} / {settings.OpenHistoryHotkey.DisplayName}\n" +
+            $"Клавиши: {settings.SaveClipboardHotkey.DisplayName} / {settings.PasteLatestHotkey.DisplayName} / {settings.OpenHistoryHotkey.DisplayName} / {settings.QuickClipboardHotkey.DisplayName}\n" +
             $"Путь: {vaultPath}";
     }
 

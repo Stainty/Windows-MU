@@ -19,6 +19,7 @@ public partial class SettingsWindow : Window
     private HotkeyGesture _saveGesture;
     private HotkeyGesture _pasteGesture;
     private HotkeyGesture _historyGesture;
+    private HotkeyGesture _quickClipboardGesture;
     private readonly AutostartMode _initialAutostartMode;
 
     public SettingsWindow(
@@ -39,10 +40,12 @@ public partial class SettingsWindow : Window
         _saveGesture = currentSettings.SaveClipboardHotkey;
         _pasteGesture = currentSettings.PasteLatestHotkey;
         _historyGesture = currentSettings.OpenHistoryHotkey;
+        _quickClipboardGesture = currentSettings.QuickClipboardHotkey;
 
         SaveHotkeyTextBox.Text = _saveGesture.DisplayName;
         PasteHotkeyTextBox.Text = _pasteGesture.DisplayName;
         HistoryHotkeyTextBox.Text = _historyGesture.DisplayName;
+        QuickClipboardHotkeyTextBox.Text = _quickClipboardGesture.DisplayName;
 
         long limitMb = Math.Max(1, currentSettings.MaxStorageBytes / (1024L * 1024L));
         MaxStorageMbTextBox.Text = limitMb.ToString();
@@ -150,6 +153,11 @@ public partial class SettingsWindow : Window
             _historyGesture = gesture;
             HistoryHotkeyTextBox.Text = display;
         }
+        else if (ReferenceEquals(sender, QuickClipboardHotkeyTextBox))
+        {
+            _quickClipboardGesture = gesture;
+            QuickClipboardHotkeyTextBox.Text = display;
+        }
     }
 
     private void OnSaveClick(object sender, RoutedEventArgs e)
@@ -158,7 +166,7 @@ public partial class SettingsWindow : Window
 
         if (HasDuplicateHotkeys())
         {
-            ShowError("Три горячие клавиши не могут совпадать. Задайте разные сочетания.");
+            ShowError("Горячие клавиши не могут совпадать. Задайте разные сочетания.");
             return;
         }
 
@@ -173,7 +181,8 @@ public partial class SettingsWindow : Window
             MaxStorageBytes = limitMb * 1024L * 1024L,
             SaveClipboardHotkey = _saveGesture,
             PasteLatestHotkey = _pasteGesture,
-            OpenHistoryHotkey = _historyGesture
+            OpenHistoryHotkey = _historyGesture,
+            QuickClipboardHotkey = _quickClipboardGesture
         };
 
         IReadOnlyList<HotkeyRegistrationResult> hotkeyResults = _applySettingsFunc(updatedSettings);
@@ -284,9 +293,14 @@ public partial class SettingsWindow : Window
     private bool HasDuplicateHotkeys()
     {
         static string KeyOf(HotkeyGesture g) => $"{(int)g.Modifiers}:{g.VirtualKey}";
-        return KeyOf(_saveGesture) == KeyOf(_pasteGesture) ||
-               KeyOf(_saveGesture) == KeyOf(_historyGesture) ||
-               KeyOf(_pasteGesture) == KeyOf(_historyGesture);
+        var keys = new[]
+        {
+            KeyOf(_saveGesture),
+            KeyOf(_pasteGesture),
+            KeyOf(_historyGesture),
+            KeyOf(_quickClipboardGesture)
+        };
+        return keys.Distinct().Count() != keys.Length;
     }
 
     private static bool IsModifierKey(Key key) =>

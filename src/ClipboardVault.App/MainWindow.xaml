@@ -96,6 +96,10 @@
                                 <TextBlock Text="• Win+Alt+V — открыть окно истории для выбора и вставки"
                                            Foreground="{DynamicResource ThemeTextSecondaryBrush}"
                                            FontSize="12.5"
+                                           Margin="0,0,0,4" />
+                                <TextBlock Text="• Ctrl+Alt+V — быстрый буфер обмена (возле курсора)"
+                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                           FontSize="12.5"
                                            Margin="0,0,0,10" />
                                 <TextBlock x:Name="VaultStatusTextBlock"
                                            Text="Хранилище: не инициализировано"

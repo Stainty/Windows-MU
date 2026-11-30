@@ -7,5 +7,6 @@ public enum HotkeyAction
 {
     SaveClipboard = 1,
     PasteLatest = 2,
-    OpenHistory = 3
+    OpenHistory = 3,
+    OpenQuickClipboard = 4
 }

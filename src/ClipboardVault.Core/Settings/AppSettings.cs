@@ -21,11 +21,15 @@ public sealed class AppSettings
     public HotkeyGesture OpenHistoryHotkey { get; set; } =
         new(HotkeyModifiers.Win | HotkeyModifiers.Alt, 0x56, "Win+Alt+V");
 
+    public HotkeyGesture QuickClipboardHotkey { get; set; } =
+        new(HotkeyModifiers.Control | HotkeyModifiers.Alt, 0x56, "Ctrl+Alt+V");
+
     public IReadOnlyDictionary<HotkeyAction, HotkeyGesture> ToHotkeyBindings() =>
         new Dictionary<HotkeyAction, HotkeyGesture>
         {
             [HotkeyAction.SaveClipboard] = SaveClipboardHotkey,
             [HotkeyAction.PasteLatest] = PasteLatestHotkey,
-            [HotkeyAction.OpenHistory] = OpenHistoryHotkey
+            [HotkeyAction.OpenHistory] = OpenHistoryHotkey,
+            [HotkeyAction.OpenQuickClipboard] = QuickClipboardHotkey
         };
 }
