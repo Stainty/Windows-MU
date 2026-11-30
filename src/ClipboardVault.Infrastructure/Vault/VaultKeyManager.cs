@@ -255,6 +255,65 @@ public sealed class VaultKeyManager : IVaultKeyManager
         }
     }
 
+    public VaultUnlockResult ChangePassword(string oldPassword, string newPassword)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (string.IsNullOrEmpty(newPassword) || newPassword.Length < 4)
+        {
+            return new VaultUnlockResult(VaultUnlockStatus.InvalidPassword, "Новый пароль должен содержать не менее 4 символов.");
+        }
+
+        VaultUnlockResult verifyResult = TryUnlockWithPassword(oldPassword);
+        if (verifyResult.Status != VaultUnlockStatus.Success)
+        {
+            return verifyResult;
+        }
+
+        byte[] vaultKey = GetVaultKeyCopy();
+        byte[] salt = RandomNumberGenerator.GetBytes(SaltSizeBytes);
+        byte[] nonce = RandomNumberGenerator.GetBytes(NonceSizeBytes);
+        byte[] tag = new byte[TagSizeBytes];
+        byte[] ciphertext = new byte[VaultKeySizeBytes];
+
+        var kdfParams = new Argon2Params
+        {
+            MemorySizeKb = 65536,
+            Iterations = 3,
+            DegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 1, 4)
+        };
+
+        byte[]? wrappingKey = null;
+        try
+        {
+            wrappingKey = DeriveWrappingKey(newPassword, salt, kdfParams);
+            using var aesGcm = new AesGcm(wrappingKey, TagSizeBytes);
+            aesGcm.Encrypt(nonce, vaultKey, ciphertext, tag, KeyWrapAad);
+
+            var envelope = new KeyEnvelope
+            {
+                Version = CurrentEnvelopeVersion,
+                ProtectionMode = VaultProtectionMode.Password,
+                Kdf = kdfParams,
+                SaltBase64 = Convert.ToBase64String(salt),
+                NonceBase64 = Convert.ToBase64String(nonce),
+                TagBase64 = Convert.ToBase64String(tag),
+                WrappedKeyBase64 = Convert.ToBase64String(ciphertext)
+            };
+
+            WriteEnvelopeAtomically(envelope);
+            return new VaultUnlockResult(VaultUnlockStatus.Success);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(vaultKey);
+            if (wrappingKey is not null)
+            {
+                CryptographicOperations.ZeroMemory(wrappingKey);
+            }
+        }
+    }
+
     public void Lock()
     {
         if (_vaultKey is not null)

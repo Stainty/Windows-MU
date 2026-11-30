@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using ClipboardVault.Core.Settings;
 using ClipboardVault.Core.Vault;
 
 namespace ClipboardVault.Core.History;
@@ -7,7 +8,7 @@ namespace ClipboardVault.Core.History;
 public sealed record SaveEntryResult(ClipboardEntry Entry, bool MovedExistingToTop);
 
 /// <summary>
-/// Бизнес-логика истории буфера обмена (создание, загрузка, дедупликация и чтение записей).
+/// Бизнес-логика истории буфера обмена (создание, загрузка, дедупликация, квоты и чтение записей).
 /// </summary>
 public sealed class HistoryService
 {
@@ -18,11 +19,24 @@ public sealed class HistoryService
     private readonly IVaultRepository _repository;
     private VaultManifest _manifest = new();
     private bool _isLoaded;
+    private long _maxStorageBytes = AppSettings.DefaultMaxStorageBytes;
 
     public HistoryService(IVaultKeyManager keyManager, IVaultRepository repository)
     {
         _keyManager = keyManager;
         _repository = repository;
+    }
+
+    public void SetStorageLimitBytes(long limitBytes)
+    {
+        _maxStorageBytes = Math.Max(AppSettings.MinMaxStorageBytes, limitBytes);
+    }
+
+    public StorageUsageInfo GetStorageUsage()
+    {
+        long used = _manifest.Entries.Sum(e => e.PayloadSizeBytes);
+        long pinned = _manifest.Entries.Where(e => e.IsPinned).Sum(e => e.PayloadSizeBytes);
+        return new StorageUsageInfo(used, pinned, _maxStorageBytes);
     }
 
     public IReadOnlyList<ClipboardEntry> Entries =>
@@ -121,6 +135,7 @@ public sealed class HistoryService
 
             if (existing is not null)
             {
+                EnsurePinnedNotOverLimit();
                 DateTimeOffset previousTimestamp = existing.CreatedAtUtc;
                 existing.CreatedAtUtc = DateTimeOffset.UtcNow;
 
@@ -137,9 +152,10 @@ public sealed class HistoryService
                 return new SaveEntryResult(existing, MovedExistingToTop: true);
             }
 
-            Guid id = Guid.NewGuid();
             long utf8Size = Encoding.UTF8.GetByteCount(text);
+            IReadOnlyList<ClipboardEntry> evicted = PlanEvictionOrThrow(utf8Size);
 
+            Guid id = Guid.NewGuid();
             var entry = new ClipboardEntry
             {
                 Id = id,
@@ -152,14 +168,19 @@ public sealed class HistoryService
                 ContentHash = contentHash
             };
 
+            var evictedIds = evicted.Select(e => e.Id).ToHashSet();
+            var updatedEntries = _manifest.Entries.Where(e => !evictedIds.Contains(e.Id)).ToList();
+            updatedEntries.Add(entry);
+
             var updatedManifest = new VaultManifest
             {
                 Version = _manifest.Version,
-                Entries = new List<ClipboardEntry>(_manifest.Entries) { entry }
+                Entries = updatedEntries
             };
 
             _repository.SaveTextEntry(vaultKey, updatedManifest, entry, text);
             _manifest = updatedManifest;
+            DeleteEvictedObjectFiles(evicted);
             return new SaveEntryResult(entry, MovedExistingToTop: false);
         }
         finally
@@ -173,6 +194,7 @@ public sealed class HistoryService
         CancellationToken cancellationToken = default)
     {
         EnsureLoaded();
+        EnsurePinnedNotOverLimit();
 
         byte[] vaultKey = _keyManager.GetVaultKeyCopy();
         IReadOnlyList<(StoredFileItem Item, string ContentHmac)>? staged = null;
@@ -208,6 +230,8 @@ public sealed class HistoryService
             }
 
             long totalSize = items.Sum(i => i.SizeBytes);
+            IReadOnlyList<ClipboardEntry> evicted = PlanEvictionOrThrow(totalSize);
+
             var entry = new ClipboardEntry
             {
                 Id = Guid.NewGuid(),
@@ -220,14 +244,19 @@ public sealed class HistoryService
                 Files = items
             };
 
+            var evictedIds = evicted.Select(e => e.Id).ToHashSet();
+            var updatedEntries = _manifest.Entries.Where(e => !evictedIds.Contains(e.Id)).ToList();
+            updatedEntries.Add(entry);
+
             var updatedManifest = new VaultManifest
             {
                 Version = _manifest.Version,
-                Entries = new List<ClipboardEntry>(_manifest.Entries) { entry }
+                Entries = updatedEntries
             };
 
             _repository.CommitStagedFileGroup(vaultKey, updatedManifest, items);
             _manifest = updatedManifest;
+            DeleteEvictedObjectFiles(evicted);
             return new SaveEntryResult(entry, MovedExistingToTop: false);
         }
         catch
@@ -260,8 +289,10 @@ public sealed class HistoryService
         byte[] vaultKey = _keyManager.GetVaultKeyCopy();
         try
         {
-            string newHash = ComputeTextContentHash(vaultKey, newText);
             long newSize = Encoding.UTF8.GetByteCount(newText);
+            IReadOnlyList<ClipboardEntry> evicted = PlanEvictionOrThrow(newSize, excludeEntryId: entryId, countExcludedAsPinned: existing.IsPinned);
+
+            string newHash = ComputeTextContentHash(vaultKey, newText);
             string newPreview = BuildPreview(newText);
 
             var updatedEntry = new ClipboardEntry
@@ -276,14 +307,19 @@ public sealed class HistoryService
                 ContentHash = newHash
             };
 
+            var evictedIds = evicted.Select(e => e.Id).ToHashSet();
             var updatedManifest = new VaultManifest
             {
                 Version = _manifest.Version,
-                Entries = _manifest.Entries.Select(e => e.Id == entryId ? updatedEntry : e).ToList()
+                Entries = _manifest.Entries
+                    .Where(e => !evictedIds.Contains(e.Id))
+                    .Select(e => e.Id == entryId ? updatedEntry : e)
+                    .ToList()
             };
 
             _repository.SaveTextEntry(vaultKey, updatedManifest, updatedEntry, newText);
             _manifest = updatedManifest;
+            DeleteEvictedObjectFiles(evicted);
             return updatedEntry;
         }
         finally
@@ -423,6 +459,87 @@ public sealed class HistoryService
         {
             CryptographicOperations.ZeroMemory(vaultKey);
         }
+    }
+
+    private void EnsurePinnedNotOverLimit()
+    {
+        long pinnedBytes = _manifest.Entries.Where(e => e.IsPinned).Sum(e => e.PayloadSizeBytes);
+        if (pinnedBytes > _maxStorageBytes)
+        {
+            throw new InvalidOperationException(
+                "Закреплённые записи превышают установленный лимит хранилища. Увеличьте лимит в настройках или открепите часть записей.");
+        }
+    }
+
+    private IReadOnlyList<ClipboardEntry> PlanEvictionOrThrow(
+        long newEntrySize,
+        Guid? excludeEntryId = null,
+        bool countExcludedAsPinned = false)
+    {
+        long pinnedBytes = _manifest.Entries
+            .Where(e => e.Id != excludeEntryId && e.IsPinned)
+            .Sum(e => e.PayloadSizeBytes);
+
+        if (pinnedBytes > _maxStorageBytes)
+        {
+            throw new InvalidOperationException(
+                "Закреплённые записи превышают установленный лимит хранилища. Увеличьте лимит в настройках или открепите часть записей.");
+        }
+
+        if (newEntrySize > _maxStorageBytes || pinnedBytes + newEntrySize > _maxStorageBytes)
+        {
+            string reason = countExcludedAsPinned
+                ? "Обновлённая закреплённая запись не помещается в установленный лимит хранилища."
+                : "Новая запись не помещается в установленный лимит хранилища с учётом закреплённых записей.";
+            throw new InvalidOperationException(reason);
+        }
+
+        long currentUsed = _manifest.Entries
+            .Where(e => e.Id != excludeEntryId)
+            .Sum(e => e.PayloadSizeBytes);
+
+        if (currentUsed + newEntrySize <= _maxStorageBytes)
+        {
+            return Array.Empty<ClipboardEntry>();
+        }
+
+        var evicted = new List<ClipboardEntry>();
+        foreach (ClipboardEntry candidate in _manifest.Entries
+            .Where(e => e.Id != excludeEntryId && !e.IsPinned)
+            .OrderBy(e => e.CreatedAtUtc))
+        {
+            evicted.Add(candidate);
+            currentUsed -= candidate.PayloadSizeBytes;
+            if (currentUsed + newEntrySize <= _maxStorageBytes)
+            {
+                break;
+            }
+        }
+
+        return evicted;
+    }
+
+    private void DeleteEvictedObjectFiles(IReadOnlyList<ClipboardEntry> evicted)
+    {
+        if (evicted.Count == 0)
+        {
+            return;
+        }
+
+        var files = new List<string>();
+        foreach (ClipboardEntry entry in evicted)
+        {
+            if (entry.Type == ClipboardEntryType.FileGroup)
+            {
+                files.AddRange(entry.Files.Select(f => f.ObjectFileName));
+            }
+            else if (!string.IsNullOrWhiteSpace(entry.ObjectFileName))
+            {
+                files.Add(entry.ObjectFileName);
+            }
+        }
+
+        _repository.DeleteObjectFiles(files);
     }
 
     private void EnsureLoaded()

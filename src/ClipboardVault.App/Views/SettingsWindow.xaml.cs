@@ -1,0 +1,326 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using ClipboardVault.Core.History;
+using ClipboardVault.Core.Hotkeys;
+using ClipboardVault.Core.Services;
+using ClipboardVault.Core.Settings;
+using ClipboardVault.Core.Vault;
+
+namespace ClipboardVault.App.Views;
+
+public partial class SettingsWindow : Window
+{
+    private readonly IVaultKeyManager _vaultKeyManager;
+    private readonly IAutostartService _autostartService;
+    private readonly Func<AppSettings, IReadOnlyList<HotkeyRegistrationResult>> _applySettingsFunc;
+
+    private HotkeyGesture _saveGesture;
+    private HotkeyGesture _pasteGesture;
+    private HotkeyGesture _historyGesture;
+    private readonly AutostartMode _initialAutostartMode;
+
+    public SettingsWindow(
+        AppSettings currentSettings,
+        StorageUsageInfo usage,
+        IVaultKeyManager vaultKeyManager,
+        IAutostartService autostartService,
+        Func<AppSettings, IReadOnlyList<HotkeyRegistrationResult>> applySettingsFunc)
+    {
+        _vaultKeyManager = vaultKeyManager;
+        _autostartService = autostartService;
+        _applySettingsFunc = applySettingsFunc;
+
+        InitializeComponent();
+
+        _saveGesture = currentSettings.SaveClipboardHotkey;
+        _pasteGesture = currentSettings.PasteLatestHotkey;
+        _historyGesture = currentSettings.OpenHistoryHotkey;
+
+        SaveHotkeyTextBox.Text = _saveGesture.DisplayName;
+        PasteHotkeyTextBox.Text = _pasteGesture.DisplayName;
+        HistoryHotkeyTextBox.Text = _historyGesture.DisplayName;
+
+        long limitMb = Math.Max(1, currentSettings.MaxStorageBytes / (1024L * 1024L));
+        MaxStorageMbTextBox.Text = limitMb.ToString();
+
+        UsageSummaryTextBlock.Text =
+            $"Занято: {FormatBytes(usage.UsedBytes)} (закреплено: {FormatBytes(usage.PinnedBytes)}) • " +
+            $"Лимит: {FormatBytes(usage.LimitBytes)} • Свободно: {FormatBytes(usage.FreeBytes)}";
+
+        PinnedWarningTextBlock.Visibility = usage.IsPinnedOverLimit ? Visibility.Visible : Visibility.Collapsed;
+
+        _initialAutostartMode = _autostartService.GetCurrentMode();
+        switch (_initialAutostartMode)
+        {
+            case AutostartMode.TaskSchedulerFastStartup:
+                TaskSchedulerRadioButton.IsChecked = true;
+                break;
+            case AutostartMode.RegistryRun:
+                RegistryRunRadioButton.IsChecked = true;
+                break;
+            default:
+                NoAutostartRadioButton.IsChecked = true;
+                break;
+        }
+
+        if (_vaultKeyManager.ProtectionMode == VaultProtectionMode.Password && _vaultKeyManager.IsUnlocked)
+        {
+            ChangePasswordCard.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void OnHotkeyBoxPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        e.Handled = true;
+        HideError();
+
+        Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (IsModifierKey(key))
+        {
+            return;
+        }
+
+        ModifierKeys mods = Keyboard.Modifiers;
+        HotkeyModifiers hkMods = HotkeyModifiers.None;
+        if (mods.HasFlag(ModifierKeys.Alt))
+        {
+            hkMods |= HotkeyModifiers.Alt;
+        }
+
+        if (mods.HasFlag(ModifierKeys.Control))
+        {
+            hkMods |= HotkeyModifiers.Control;
+        }
+
+        if (mods.HasFlag(ModifierKeys.Shift))
+        {
+            hkMods |= HotkeyModifiers.Shift;
+        }
+
+        if (mods.HasFlag(ModifierKeys.Windows))
+        {
+            hkMods |= HotkeyModifiers.Win;
+        }
+
+        if (hkMods == HotkeyModifiers.None)
+        {
+            ShowError("Используйте хотя бы один модификатор (Alt, Ctrl, Shift или Win).");
+            return;
+        }
+
+        int vk = KeyInterop.VirtualKeyFromKey(key);
+        if (vk <= 0)
+        {
+            return;
+        }
+
+        string display = BuildDisplayName(hkMods, key);
+        var gesture = new HotkeyGesture(hkMods, vk, display);
+
+        if (ReferenceEquals(sender, SaveHotkeyTextBox))
+        {
+            _saveGesture = gesture;
+            SaveHotkeyTextBox.Text = display;
+        }
+        else if (ReferenceEquals(sender, PasteHotkeyTextBox))
+        {
+            _pasteGesture = gesture;
+            PasteHotkeyTextBox.Text = display;
+        }
+        else if (ReferenceEquals(sender, HistoryHotkeyTextBox))
+        {
+            _historyGesture = gesture;
+            HistoryHotkeyTextBox.Text = display;
+        }
+    }
+
+    private void OnSaveClick(object sender, RoutedEventArgs e)
+    {
+        HideError();
+
+        if (HasDuplicateHotkeys())
+        {
+            ShowError("Три горячие клавиши не могут совпадать. Задайте разные сочетания.");
+            return;
+        }
+
+        if (!long.TryParse(MaxStorageMbTextBox.Text.Trim(), out long limitMb) || limitMb < 1 || limitMb > 10240)
+        {
+            ShowError("Укажите корректный максимальный объём хранилища от 1 до 10240 МБ.");
+            return;
+        }
+
+        var updatedSettings = new AppSettings
+        {
+            MaxStorageBytes = limitMb * 1024L * 1024L,
+            SaveClipboardHotkey = _saveGesture,
+            PasteLatestHotkey = _pasteGesture,
+            OpenHistoryHotkey = _historyGesture
+        };
+
+        IReadOnlyList<HotkeyRegistrationResult> hotkeyResults = _applySettingsFunc(updatedSettings);
+        var failedHotkeys = hotkeyResults
+            .Where(r => !r.Success)
+            .Select(r => r.ErrorMessage)
+            .Where(m => m is not null)
+            .ToList();
+
+        if (failedHotkeys.Count > 0)
+        {
+            ShowError("Конфликт горячих клавиш:\n• " + string.Join("\n• ", failedHotkeys));
+            return;
+        }
+
+        AutostartMode selectedMode = TaskSchedulerRadioButton.IsChecked == true
+            ? AutostartMode.TaskSchedulerFastStartup
+            : RegistryRunRadioButton.IsChecked == true
+                ? AutostartMode.RegistryRun
+                : AutostartMode.None;
+
+        if (selectedMode != _initialAutostartMode)
+        {
+            try
+            {
+                _autostartService.SetMode(selectedMode);
+            }
+            catch (Exception ex)
+            {
+                ShowError($"Настройки хранилища сохранены, но не удалось обновить автозапуск: {ex.Message}");
+                return;
+            }
+        }
+
+        DialogResult = true;
+        Close();
+    }
+
+    private async void OnChangePasswordClick(object sender, RoutedEventArgs e)
+    {
+        HideError();
+
+        string oldPassword = OldPasswordBox.Password;
+        string newPassword = NewPasswordBox.Password;
+        string confirm = ConfirmNewPasswordBox.Password;
+
+        if (string.IsNullOrEmpty(oldPassword))
+        {
+            ShowError("Введите текущий пароль.");
+            return;
+        }
+
+        if (string.IsNullOrEmpty(newPassword) || newPassword.Length < 4)
+        {
+            ShowError("Новый пароль должен содержать не менее 4 символов.");
+            return;
+        }
+
+        if (!string.Equals(newPassword, confirm, StringComparison.Ordinal))
+        {
+            ShowError("Новый пароль и подтверждение не совпадают.");
+            return;
+        }
+
+        ChangePasswordButton.IsEnabled = false;
+        SaveButton.IsEnabled = false;
+        ChangePasswordButton.Content = "Сохранение...";
+
+        try
+        {
+            VaultUnlockResult result = await Task.Run(() => _vaultKeyManager.ChangePassword(oldPassword, newPassword));
+            if (result.Status == VaultUnlockStatus.Success)
+            {
+                OldPasswordBox.Password = string.Empty;
+                NewPasswordBox.Password = string.Empty;
+                ConfirmNewPasswordBox.Password = string.Empty;
+                AppMessageBox.Show("Пароль изменён", "Пароль хранилища успешно обновлён.", AppMessageKind.Info, this);
+            }
+            else
+            {
+                ShowError(result.ErrorMessage ?? "Не удалось сменить пароль.");
+            }
+        }
+        finally
+        {
+            ChangePasswordButton.IsEnabled = true;
+            SaveButton.IsEnabled = true;
+            ChangePasswordButton.Content = "Сменить пароль";
+        }
+    }
+
+    private void OnCancelClick(object sender, RoutedEventArgs e)
+    {
+        DialogResult = false;
+        Close();
+    }
+
+    private bool HasDuplicateHotkeys()
+    {
+        static string KeyOf(HotkeyGesture g) => $"{(int)g.Modifiers}:{g.VirtualKey}";
+        return KeyOf(_saveGesture) == KeyOf(_pasteGesture) ||
+               KeyOf(_saveGesture) == KeyOf(_historyGesture) ||
+               KeyOf(_pasteGesture) == KeyOf(_historyGesture);
+    }
+
+    private static bool IsModifierKey(Key key) =>
+        key is Key.LeftAlt or Key.RightAlt
+            or Key.LeftCtrl or Key.RightCtrl
+            or Key.LeftShift or Key.RightShift
+            or Key.LWin or Key.RWin;
+
+    private static string BuildDisplayName(HotkeyModifiers mods, Key key)
+    {
+        var parts = new List<string>();
+        if (mods.HasFlag(HotkeyModifiers.Win))
+        {
+            parts.Add("Win");
+        }
+
+        if (mods.HasFlag(HotkeyModifiers.Control))
+        {
+            parts.Add("Ctrl");
+        }
+
+        if (mods.HasFlag(HotkeyModifiers.Alt))
+        {
+            parts.Add("Alt");
+        }
+
+        if (mods.HasFlag(HotkeyModifiers.Shift))
+        {
+            parts.Add("Shift");
+        }
+
+        parts.Add(key.ToString());
+        return string.Join("+", parts);
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes < 1024)
+        {
+            return $"{bytes} Б";
+        }
+
+        double kb = bytes / 1024.0;
+        if (kb < 1024)
+        {
+            return $"{kb:F1} КБ";
+        }
+
+        double mb = kb / 1024.0;
+        return $"{mb:F2} МБ";
+    }
+
+    private void ShowError(string message)
+    {
+        ErrorTextBlock.Text = message;
+        ErrorTextBlock.Visibility = Visibility.Visible;
+    }
+
+    private void HideError()
+    {
+        ErrorTextBlock.Text = string.Empty;
+        ErrorTextBlock.Visibility = Visibility.Collapsed;
+    }
+}

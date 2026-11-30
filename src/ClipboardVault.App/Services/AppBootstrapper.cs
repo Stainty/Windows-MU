@@ -5,9 +5,11 @@ using ClipboardVault.App.Views;
 using ClipboardVault.Core.History;
 using ClipboardVault.Core.Hotkeys;
 using ClipboardVault.Core.Services;
+using ClipboardVault.Core.Settings;
 using ClipboardVault.Core.Vault;
 using ClipboardVault.Infrastructure.Hotkeys;
 using ClipboardVault.Infrastructure.Services;
+using ClipboardVault.Infrastructure.Settings;
 using ClipboardVault.Infrastructure.Tray;
 using ClipboardVault.Infrastructure.Vault;
 
@@ -30,8 +32,12 @@ public sealed class AppBootstrapper : IDisposable
     private readonly IClipboardService _clipboardService;
     private readonly IForegroundWindowService _foregroundWindowService;
     private readonly ITemporaryFileService _temporaryFileService;
+    private readonly ISettingsStore _settingsStore;
+    private readonly IAutostartService _autostartService;
+    private AppSettings _settings;
     private MainWindow? _mainWindow;
     private HistoryWindow? _historyWindow;
+    private SettingsWindow? _settingsWindow;
     private bool _isShuttingDown;
     private bool _isUnlockDialogOpen;
 
@@ -48,6 +54,10 @@ public sealed class AppBootstrapper : IDisposable
         _clipboardService = new WindowsClipboardService();
         _foregroundWindowService = new ForegroundWindowService();
         _temporaryFileService = new TemporaryFileService(_clipboardService);
+        _settingsStore = new JsonSettingsStore();
+        _autostartService = new WindowsAutostartService();
+        _settings = _settingsStore.Load();
+        _historyService.SetStorageLimitBytes(_settings.MaxStorageBytes);
     }
 
     public bool Start()
@@ -67,12 +77,7 @@ public sealed class AppBootstrapper : IDisposable
             _application.Dispatcher.BeginInvoke(() => OpenOrUnlock(showWindowOnSuccess: true));
 
         _trayService.SettingsRequested += (_, _) =>
-            _application.Dispatcher.BeginInvoke(() =>
-                AppMessageBox.Show(
-                    "Настройки",
-                    "Экран настроек будет реализован на этапе 7.",
-                    AppMessageKind.Info,
-                    _mainWindow));
+            _application.Dispatcher.BeginInvoke(ShowSettingsWindow);
 
         _trayService.LockOrUnlockRequested += (_, _) =>
             _application.Dispatcher.BeginInvoke(OnLockOrUnlockRequested);
@@ -83,9 +88,11 @@ public sealed class AppBootstrapper : IDisposable
         _trayService.Initialize("Clipboard Vault");
 
         _hotkeyService.HotkeyPressed += OnHotkeyPressed;
-        RegisterDefaultHotkeys();
+        RegisterHotkeysFromSettings(showWarningOnConflict: true);
 
-        OpenOrUnlock(showWindowOnSuccess: true);
+        bool isAutostart = Environment.GetCommandLineArgs()
+            .Any(arg => string.Equals(arg, "--autostart", StringComparison.OrdinalIgnoreCase));
+        OpenOrUnlock(showWindowOnSuccess: !isAutostart);
         return true;
     }
 
@@ -242,25 +249,73 @@ public sealed class AppBootstrapper : IDisposable
         _trayService.SetVaultState(isPasswordMode, _vaultKeyManager.IsUnlocked);
     }
 
-    private void RegisterDefaultHotkeys()
+    private IReadOnlyList<HotkeyRegistrationResult> RegisterHotkeysFromSettings(bool showWarningOnConflict)
     {
-        var bindings = new Dictionary<HotkeyAction, HotkeyGesture>
+        IReadOnlyList<HotkeyRegistrationResult> results = _hotkeyService.RegisterAll(_settings.ToHotkeyBindings());
+        if (showWarningOnConflict)
         {
-            [HotkeyAction.SaveClipboard] = new(HotkeyModifiers.Alt, VkC, "Alt+C"),
-            [HotkeyAction.PasteLatest] = new(HotkeyModifiers.Alt, VkV, "Alt+V"),
-            [HotkeyAction.OpenHistory] = new(HotkeyModifiers.Win | HotkeyModifiers.Alt, VkV, "Win+Alt+V")
-        };
-
-        IReadOnlyList<HotkeyRegistrationResult> results = _hotkeyService.RegisterAll(bindings);
-        var errors = results.Where(r => !r.Success).Select(r => r.ErrorMessage).Where(m => m is not null).ToList();
-
-        if (errors.Count > 0)
-        {
-            string message = "Не удалось зарегистрировать некоторые горячие клавиши:\n\n• "
-                + string.Join("\n• ", errors)
-                + "\n\nПереназначение сочетаний будет доступно в настройках на этапе 7.";
-            AppMessageBox.Show("Конфликт горячих клавиш", message, AppMessageKind.Warning);
+            var errors = results.Where(r => !r.Success).Select(r => r.ErrorMessage).Where(m => m is not null).ToList();
+            if (errors.Count > 0)
+            {
+                string message = "Не удалось зарегистрировать некоторые горячие клавиши:\n\n• "
+                    + string.Join("\n• ", errors)
+                    + "\n\nВы можете переназначить сочетания в окне «Настройки».";
+                AppMessageBox.Show("Конфликт горячих клавиш", message, AppMessageKind.Warning);
+            }
         }
+
+        return results;
+    }
+
+    private void ShowSettingsWindow()
+    {
+        if (_isShuttingDown)
+        {
+            return;
+        }
+
+        if (_settingsWindow is { IsVisible: true })
+        {
+            _settingsWindow.Activate();
+            return;
+        }
+
+        StorageUsageInfo usage = _vaultKeyManager.IsUnlocked
+            ? _historyService.GetStorageUsage()
+            : new StorageUsageInfo(0, 0, _settings.MaxStorageBytes);
+
+        _settingsWindow = new SettingsWindow(
+            _settings,
+            usage,
+            _vaultKeyManager,
+            _autostartService,
+            ApplyUpdatedSettings);
+
+        if (_mainWindow is { IsVisible: true })
+        {
+            _settingsWindow.Owner = _mainWindow;
+            _settingsWindow.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        }
+
+        _settingsWindow.ShowDialog();
+        _settingsWindow = null;
+    }
+
+    private IReadOnlyList<HotkeyRegistrationResult> ApplyUpdatedSettings(AppSettings updated)
+    {
+        IReadOnlyList<HotkeyRegistrationResult> regResults = _hotkeyService.RegisterAll(updated.ToHotkeyBindings());
+        if (regResults.Any(r => !r.Success))
+        {
+            // Откатываем регистрацию к предыдущим рабочим сочетаниям при конфликте.
+            _hotkeyService.RegisterAll(_settings.ToHotkeyBindings());
+            return regResults;
+        }
+
+        _settings = updated;
+        _settingsStore.Save(_settings);
+        _historyService.SetStorageLimitBytes(_settings.MaxStorageBytes);
+        RefreshMainWindowOnly();
+        return regResults;
     }
 
     private void OnHotkeyPressed(object? sender, HotkeyAction action)
@@ -480,7 +535,9 @@ public sealed class AppBootstrapper : IDisposable
         if (_mainWindow is null)
         {
             _mainWindow = new MainWindow();
-            _mainWindow.ConfigureHandlers(() => ShowHistoryWindow(IntPtr.Zero));
+            _mainWindow.ConfigureHandlers(
+                () => ShowHistoryWindow(IntPtr.Zero),
+                ShowSettingsWindow);
             _application.MainWindow = _mainWindow;
         }
 
@@ -548,6 +605,8 @@ public sealed class AppBootstrapper : IDisposable
             _vaultKeyManager.IsUnlocked,
             _vaultKeyManager.ProtectionMode,
             entries.Count,
+            _historyService.GetStorageUsage(),
+            _settings,
             VaultStoragePaths.VaultDirectory);
     }
 
@@ -558,6 +617,8 @@ public sealed class AppBootstrapper : IDisposable
             _vaultKeyManager.IsUnlocked,
             _vaultKeyManager.ProtectionMode,
             entries.Count,
+            _historyService.GetStorageUsage(),
+            _settings,
             VaultStoragePaths.VaultDirectory);
 
         if (_historyWindow is { IsVisible: true })
