@@ -3,32 +3,110 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:local="clr-namespace:ClipboardVault.App"
         mc:Ignorable="d"
         Title="Clipboard Vault"
-        Height="360"
-        Width="560"
+        Height="400"
+        Width="600"
+        MinHeight="320"
+        MinWidth="480"
         WindowStartupLocation="CenterScreen"
-        Background="#0B0F19">
-    <Grid Margin="24">
-        <Border Background="#151E2E"
-                BorderBrush="#26354A"
-                BorderThickness="1"
-                CornerRadius="10"
-                Padding="24"
-                VerticalAlignment="Center">
-            <StackPanel HorizontalAlignment="Center">
-                <TextBlock Text="Clipboard Vault"
-                           Foreground="#F8FAFC"
-                           FontSize="22"
+        Background="{DynamicResource ThemeWindowBackgroundBrush}"
+        Icon="pack://application:,,,/Assets/app.ico">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="32"
+                      ResizeBorderThickness="6"
+                      CornerRadius="0"
+                      GlassFrameThickness="0"
+                      UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+
+    <Border x:Name="RootBorder"
+            BorderBrush="{DynamicResource ThemeCardBorderBrush}"
+            BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="32" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Пользовательский заголовок -->
+            <Grid Grid.Row="0" Background="{DynamicResource ThemeWindowBackgroundBrush}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Image Source="pack://application:,,,/Assets/icon.png"
+                       Width="16" Height="16"
+                       Margin="12,0,8,0"
+                       VerticalAlignment="Center" />
+
+                <TextBlock Grid.Column="1"
+                           Text="Clipboard Vault"
+                           Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                           FontSize="12"
                            FontWeight="SemiBold"
-                           HorizontalAlignment="Center" />
-                <TextBlock Text="Локальное зашифрованное хранилище буфера обмена"
-                           Foreground="#94A3B8"
-                           FontSize="13"
-                           Margin="0,8,0,0"
-                           HorizontalAlignment="Center" />
-            </StackPanel>
-        </Border>
-    </Grid>
+                           VerticalAlignment="Center" />
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                    <Button Style="{StaticResource CaptionButtonStyle}"
+                            Content="—"
+                            ToolTip="Свернуть"
+                            Click="OnMinimizeClick" />
+                    <Button x:Name="MaximizeButton"
+                            Style="{StaticResource CaptionButtonStyle}"
+                            Content="□"
+                            ToolTip="Развернуть"
+                            Click="OnMaximizeRestoreClick" />
+                    <Button Style="{StaticResource CloseCaptionButtonStyle}"
+                            Content="✕"
+                            ToolTip="Скрыть в трей"
+                            Click="OnCloseClick" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Рабочая область -->
+            <Grid Grid.Row="1" Margin="18,8,18,18">
+                <Border Style="{StaticResource CardStyle}" VerticalAlignment="Center">
+                    <StackPanel>
+                        <TextBlock Text="Clipboard Vault"
+                                   Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                   FontSize="20"
+                                   FontWeight="SemiBold" />
+                        <TextBlock Text="Приложение работает в системном трее. Закрытие этого окна скрывает его без завершения процесса."
+                                   Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                   FontSize="13"
+                                   TextWrapping="Wrap"
+                                   Margin="0,8,0,14" />
+
+                        <Border Background="{DynamicResource ThemeInnerPanelBackgroundBrush}"
+                                BorderBrush="{DynamicResource ThemeInnerPanelBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,12">
+                            <StackPanel>
+                                <TextBlock Text="Активные горячие клавиши"
+                                           Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Margin="0,0,0,8" />
+                                <TextBlock Text="• Alt+C — сохранить буфер обмена (пока уведомление)"
+                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                           FontSize="12.5"
+                                           Margin="0,0,0,4" />
+                                <TextBlock Text="• Alt+V — вставить последнюю запись (пока уведомление)"
+                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                           FontSize="12.5"
+                                           Margin="0,0,0,4" />
+                                <TextBlock Text="• Win+Alt+V — открыть это окно"
+                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                           FontSize="12.5" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Grid>
+    </Border>
 </Window>

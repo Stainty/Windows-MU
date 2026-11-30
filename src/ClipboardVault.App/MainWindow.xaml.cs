@@ -1,23 +1,61 @@
-﻿using System.Text;
+﻿using System.ComponentModel;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
-using System.Windows.Shapes;
 
 namespace ClipboardVault.App;
 
 /// <summary>
-/// Interaction logic for MainWindow.xaml
+/// Главное окно приложения (скрывается в трей при закрытии пользователем).
 /// </summary>
 public partial class MainWindow : Window
 {
+    public bool AllowClose { get; set; }
+
     public MainWindow()
     {
         InitializeComponent();
+        StateChanged += OnWindowStateChanged;
+        Closing += OnWindowClosing;
+    }
+
+    private void OnWindowStateChanged(object? sender, EventArgs e)
+    {
+        if (WindowState == WindowState.Maximized)
+        {
+            RootBorder.Margin = new Thickness(7);
+            MaximizeButton.Content = "❐";
+            MaximizeButton.ToolTip = "Восстановить";
+        }
+        else
+        {
+            RootBorder.Margin = new Thickness(0);
+            MaximizeButton.Content = "□";
+            MaximizeButton.ToolTip = "Развернуть";
+        }
+    }
+
+    private void OnWindowClosing(object? sender, CancelEventArgs e)
+    {
+        if (!AllowClose)
+        {
+            e.Cancel = true;
+            Hide();
+        }
+    }
+
+    private void OnMinimizeClick(object sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState.Minimized;
+    }
+
+    private void OnMaximizeRestoreClick(object sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState == WindowState.Maximized
+            ? WindowState.Normal
+            : WindowState.Maximized;
+    }
+
+    private void OnCloseClick(object sender, RoutedEventArgs e)
+    {
+        Close();
     }
 }
