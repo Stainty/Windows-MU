@@ -30,6 +30,61 @@ public sealed class HistoryService
             .OrderByDescending(e => e.CreatedAtUtc)
             .ToList();
 
+    public IReadOnlyList<ClipboardEntry> Search(string? query)
+    {
+        EnsureLoaded();
+
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return Entries;
+        }
+
+        string term = query.Trim();
+        byte[] vaultKey = _keyManager.GetVaultKeyCopy();
+        try
+        {
+            var results = new List<ClipboardEntry>();
+            foreach (ClipboardEntry entry in _manifest.Entries.OrderByDescending(e => e.CreatedAtUtc))
+            {
+                if (entry.Type == ClipboardEntryType.FileGroup)
+                {
+                    if (entry.Files.Any(f => f.FileName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                        entry.PreviewText.Contains(term, StringComparison.OrdinalIgnoreCase))
+                    {
+                        results.Add(entry);
+                    }
+
+                    continue;
+                }
+
+                if (entry.PreviewText.Contains(term, StringComparison.OrdinalIgnoreCase))
+                {
+                    results.Add(entry);
+                    continue;
+                }
+
+                try
+                {
+                    string fullText = _repository.LoadTextContent(vaultKey, entry);
+                    if (fullText.Contains(term, StringComparison.OrdinalIgnoreCase))
+                    {
+                        results.Add(entry);
+                    }
+                }
+                catch
+                {
+                    // Повреждённая или недоступная запись не должна ломать поиск.
+                }
+            }
+
+            return results;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(vaultKey);
+        }
+    }
+
     public void Load()
     {
         byte[] vaultKey = _keyManager.GetVaultKeyCopy();
@@ -183,6 +238,141 @@ public sealed class HistoryService
             }
 
             throw;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(vaultKey);
+        }
+    }
+
+    public ClipboardEntry UpdateText(Guid entryId, string newText)
+    {
+        EnsureLoaded();
+
+        ClipboardEntry existing = _manifest.Entries.FirstOrDefault(e => e.Id == entryId)
+            ?? throw new InvalidOperationException("Запись не найдена в истории.");
+
+        if (existing.Type != ClipboardEntryType.Text)
+        {
+            throw new InvalidOperationException("Редактирование поддерживается только для текстовых записей.");
+        }
+
+        byte[] vaultKey = _keyManager.GetVaultKeyCopy();
+        try
+        {
+            string newHash = ComputeTextContentHash(vaultKey, newText);
+            long newSize = Encoding.UTF8.GetByteCount(newText);
+            string newPreview = BuildPreview(newText);
+
+            var updatedEntry = new ClipboardEntry
+            {
+                Id = existing.Id,
+                Type = ClipboardEntryType.Text,
+                CreatedAtUtc = existing.CreatedAtUtc,
+                PayloadSizeBytes = newSize,
+                IsPinned = existing.IsPinned,
+                PreviewText = newPreview,
+                ObjectFileName = existing.ObjectFileName,
+                ContentHash = newHash
+            };
+
+            var updatedManifest = new VaultManifest
+            {
+                Version = _manifest.Version,
+                Entries = _manifest.Entries.Select(e => e.Id == entryId ? updatedEntry : e).ToList()
+            };
+
+            _repository.SaveTextEntry(vaultKey, updatedManifest, updatedEntry, newText);
+            _manifest = updatedManifest;
+            return updatedEntry;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(vaultKey);
+        }
+    }
+
+    public ClipboardEntry TogglePin(Guid entryId)
+    {
+        EnsureLoaded();
+
+        ClipboardEntry existing = _manifest.Entries.FirstOrDefault(e => e.Id == entryId)
+            ?? throw new InvalidOperationException("Запись не найдена в истории.");
+
+        byte[] vaultKey = _keyManager.GetVaultKeyCopy();
+        try
+        {
+            bool previous = existing.IsPinned;
+            existing.IsPinned = !previous;
+
+            try
+            {
+                _repository.SaveManifest(vaultKey, _manifest);
+                return existing;
+            }
+            catch
+            {
+                existing.IsPinned = previous;
+                throw;
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(vaultKey);
+        }
+    }
+
+    public void DeleteEntry(Guid entryId)
+    {
+        EnsureLoaded();
+
+        ClipboardEntry? target = _manifest.Entries.FirstOrDefault(e => e.Id == entryId);
+        if (target is null)
+        {
+            return;
+        }
+
+        byte[] vaultKey = _keyManager.GetVaultKeyCopy();
+        try
+        {
+            var updatedManifest = new VaultManifest
+            {
+                Version = _manifest.Version,
+                Entries = _manifest.Entries.Where(e => e.Id != entryId).ToList()
+            };
+
+            // Сначала атомарно обновляем манифест, затем удаляем объекты.
+            _repository.SaveManifest(vaultKey, updatedManifest);
+            _manifest = updatedManifest;
+
+            var objectFiles = target.Type == ClipboardEntryType.FileGroup
+                ? target.Files.Select(f => f.ObjectFileName).ToList()
+                : new List<string> { target.ObjectFileName };
+
+            _repository.DeleteObjectFiles(objectFiles);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(vaultKey);
+        }
+    }
+
+    public void ClearAll()
+    {
+        EnsureLoaded();
+
+        byte[] vaultKey = _keyManager.GetVaultKeyCopy();
+        try
+        {
+            var emptyManifest = new VaultManifest
+            {
+                Version = _manifest.Version,
+                Entries = new List<ClipboardEntry>()
+            };
+
+            _repository.SaveManifest(vaultKey, emptyManifest);
+            _manifest = emptyManifest;
+            _repository.DeleteAllObjectFiles();
         }
         finally
         {

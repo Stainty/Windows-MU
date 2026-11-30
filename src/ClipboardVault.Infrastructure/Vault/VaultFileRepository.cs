@@ -329,6 +329,33 @@ public sealed class VaultFileRepository : IVaultRepository
         }
     }
 
+    public void DeleteObjectFiles(IReadOnlyList<string> objectFileNames)
+    {
+        foreach (string fileName in objectFileNames)
+        {
+            if (string.IsNullOrWhiteSpace(fileName))
+            {
+                continue;
+            }
+
+            string objectPath = Path.Combine(VaultStoragePaths.ObjectsDirectory, fileName);
+            TryDeleteFile(objectPath);
+        }
+    }
+
+    public void DeleteAllObjectFiles()
+    {
+        if (!Directory.Exists(VaultStoragePaths.ObjectsDirectory))
+        {
+            return;
+        }
+
+        foreach (string file in Directory.EnumerateFiles(VaultStoragePaths.ObjectsDirectory))
+        {
+            TryDeleteFile(file);
+        }
+    }
+
     public void CleanupOrphanTempFiles()
     {
         if (Directory.Exists(VaultStoragePaths.VaultDirectory))

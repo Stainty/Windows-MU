@@ -33,5 +33,9 @@ public interface IVaultRepository
         string targetDirectory,
         CancellationToken cancellationToken = default);
 
+    void DeleteObjectFiles(IReadOnlyList<string> objectFileNames);
+
+    void DeleteAllObjectFiles();
+
     void CleanupOrphanTempFiles();
 }

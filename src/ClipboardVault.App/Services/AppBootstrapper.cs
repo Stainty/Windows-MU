@@ -512,12 +512,43 @@ public sealed class AppBootstrapper : IDisposable
         {
             _historyWindow = new HistoryWindow();
             _historyWindow.ConfigureHandlers(
+                query => _historyService.Search(query),
                 entry => _historyService.LoadTextContent(entry),
                 entry => PrepareEntryInClipboardAsync(entry, _historyWindow),
-                PasteEntryToTargetAsync);
+                PasteEntryToTargetAsync,
+                (id, newText) =>
+                {
+                    _historyService.UpdateText(id, newText);
+                    RefreshMainWindowOnly();
+                },
+                id =>
+                {
+                    _historyService.TogglePin(id);
+                    RefreshMainWindowOnly();
+                },
+                id =>
+                {
+                    _historyService.DeleteEntry(id);
+                    RefreshMainWindowOnly();
+                },
+                () =>
+                {
+                    _historyService.ClearAll();
+                    RefreshMainWindowOnly();
+                });
         }
 
         _historyWindow.ShowForTarget(targetWindow, _historyService.Entries);
+    }
+
+    private void RefreshMainWindowOnly()
+    {
+        IReadOnlyList<ClipboardEntry> entries = _historyService.Entries;
+        _mainWindow?.UpdateVaultStatus(
+            _vaultKeyManager.IsUnlocked,
+            _vaultKeyManager.ProtectionMode,
+            entries.Count,
+            VaultStoragePaths.VaultDirectory);
     }
 
     private void RefreshViewsIfCreated()
@@ -531,7 +562,7 @@ public sealed class AppBootstrapper : IDisposable
 
         if (_historyWindow is { IsVisible: true })
         {
-            _historyWindow.SetEntries(entries);
+            _historyWindow.RefreshCurrentFilter();
         }
     }
 

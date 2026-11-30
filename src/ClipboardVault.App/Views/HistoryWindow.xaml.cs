@@ -10,10 +10,18 @@ namespace ClipboardVault.App.Views;
 
 public partial class HistoryWindow : Window
 {
+    private Func<string?, IReadOnlyList<ClipboardEntry>>? _searchFunc;
     private Func<ClipboardEntry, string>? _loadContentFunc;
     private Func<ClipboardEntry, Task<bool>>? _copyEntryToClipboardFunc;
     private Func<ClipboardEntry, IntPtr, Task>? _pasteEntryAction;
+    private Action<Guid, string>? _updateTextAction;
+    private Action<Guid>? _togglePinAction;
+    private Action<Guid>? _deleteEntryAction;
+    private Action? _clearAllAction;
+
     private IntPtr _targetWindowHandle;
+    private bool _isEditing;
+    private string _originalEditText = string.Empty;
 
     public bool AllowClose { get; set; }
 
@@ -25,18 +33,30 @@ public partial class HistoryWindow : Window
     }
 
     public void ConfigureHandlers(
+        Func<string?, IReadOnlyList<ClipboardEntry>> searchFunc,
         Func<ClipboardEntry, string> loadContentFunc,
         Func<ClipboardEntry, Task<bool>> copyEntryToClipboardFunc,
-        Func<ClipboardEntry, IntPtr, Task> pasteEntryAction)
+        Func<ClipboardEntry, IntPtr, Task> pasteEntryAction,
+        Action<Guid, string> updateTextAction,
+        Action<Guid> togglePinAction,
+        Action<Guid> deleteEntryAction,
+        Action clearAllAction)
     {
+        _searchFunc = searchFunc;
         _loadContentFunc = loadContentFunc;
         _copyEntryToClipboardFunc = copyEntryToClipboardFunc;
         _pasteEntryAction = pasteEntryAction;
+        _updateTextAction = updateTextAction;
+        _togglePinAction = togglePinAction;
+        _deleteEntryAction = deleteEntryAction;
+        _clearAllAction = clearAllAction;
     }
 
     public void ShowForTarget(IntPtr targetWindowHandle, IReadOnlyList<ClipboardEntry> entries)
     {
         _targetWindowHandle = targetWindowHandle;
+        ExitEditMode(restoreOriginalText: false);
+        SearchTextBox.Text = string.Empty;
         SetEntries(entries);
 
         if (!IsVisible)
@@ -53,45 +73,96 @@ public partial class HistoryWindow : Window
         EntriesListBox.Focus();
     }
 
-    public void SetEntries(IReadOnlyList<ClipboardEntry> entries)
+    public void RefreshCurrentFilter(Guid? selectEntryId = null)
+    {
+        if (_searchFunc is null)
+        {
+            return;
+        }
+
+        IReadOnlyList<ClipboardEntry> filtered = _searchFunc(SearchTextBox.Text);
+        SetEntries(filtered, selectEntryId);
+    }
+
+    public void SetEntries(IReadOnlyList<ClipboardEntry> entries, Guid? selectEntryId = null)
     {
         var items = entries.Select(e => new EntryListItem(e)).ToList();
         EntriesListBox.ItemsSource = items;
-        EmptyListTextBlock.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        CountTextBlock.Text = $"Записей: {items.Count}";
+        ClearAllButton.IsEnabled = items.Count > 0 || !string.IsNullOrWhiteSpace(SearchTextBox.Text);
 
-        if (items.Count > 0)
+        if (items.Count == 0)
         {
-            EntriesListBox.SelectedIndex = 0;
+            EmptyListTextBlock.Text = string.IsNullOrWhiteSpace(SearchTextBox.Text)
+                ? "История пуста.\nВыделите текст или файлы и нажмите Alt+C."
+                : "По вашему запросу ничего не найдено.";
+            EmptyListTextBlock.Visibility = Visibility.Visible;
+            ResetPreview();
+            return;
         }
-        else
+
+        EmptyListTextBlock.Visibility = Visibility.Collapsed;
+
+        int indexToSelect = 0;
+        if (selectEntryId.HasValue)
         {
-            PreviewMetaTextBlock.Text = string.Empty;
-            PreviewTextBox.Text = "Выберите запись слева для просмотра содержимого.";
-            CopySelectedButton.IsEnabled = false;
-            PasteSelectedButton.IsEnabled = false;
+            int foundIndex = items.FindIndex(i => i.Entry.Id == selectEntryId.Value);
+            if (foundIndex >= 0)
+            {
+                indexToSelect = foundIndex;
+            }
         }
+
+        EntriesListBox.SelectedIndex = indexToSelect;
     }
 
     public void ClearHistoryView()
     {
+        ExitEditMode(restoreOriginalText: false);
         EntriesListBox.ItemsSource = null;
+        CountTextBlock.Text = "Записей: 0";
+        EmptyListTextBlock.Text = "Хранилище заблокировано.";
         EmptyListTextBlock.Visibility = Visibility.Visible;
-        PreviewMetaTextBlock.Text = string.Empty;
+        ResetPreview();
         PreviewTextBox.Text = "Хранилище заблокировано.";
+    }
+
+    private void ResetPreview()
+    {
+        PreviewMetaTextBlock.Text = string.Empty;
+        PreviewTextBox.Text = "Выберите запись слева для просмотра содержимого.";
         CopySelectedButton.IsEnabled = false;
         PasteSelectedButton.IsEnabled = false;
+        PinButton.IsEnabled = false;
+        PinButton.Content = "Закрепить";
+        EditButton.IsEnabled = false;
+        DeleteButton.IsEnabled = false;
+    }
+
+    private void OnSearchTextChanged(object sender, TextChangedEventArgs e)
+    {
+        SearchPlaceholderTextBlock.Visibility = string.IsNullOrEmpty(SearchTextBox.Text)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        ExitEditMode(restoreOriginalText: false);
+        Guid? selectedId = (EntriesListBox.SelectedItem as EntryListItem)?.Entry.Id;
+        RefreshCurrentFilter(selectedId);
     }
 
     private void OnEntrySelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        ExitEditMode(restoreOriginalText: false);
+
         if (EntriesListBox.SelectedItem is not EntryListItem item || _loadContentFunc is null)
         {
-            PreviewMetaTextBlock.Text = string.Empty;
-            PreviewTextBox.Text = "Выберите запись слева для просмотра содержимого.";
-            CopySelectedButton.IsEnabled = false;
-            PasteSelectedButton.IsEnabled = false;
+            ResetPreview();
             return;
         }
+
+        PinButton.IsEnabled = true;
+        PinButton.Content = item.Entry.IsPinned ? "Открепить" : "Закрепить";
+        DeleteButton.IsEnabled = true;
 
         try
         {
@@ -107,6 +178,7 @@ public partial class HistoryWindow : Window
 
                 PreviewMetaTextBlock.Text = $"{item.DateDisplay} • {item.SizeDisplay}";
                 PreviewTextBox.Text = sb.ToString();
+                EditButton.IsEnabled = false;
                 CopySelectedButton.IsEnabled = true;
                 PasteSelectedButton.IsEnabled = _targetWindowHandle != IntPtr.Zero;
                 return;
@@ -115,6 +187,7 @@ public partial class HistoryWindow : Window
             string fullText = _loadContentFunc(item.Entry);
             PreviewMetaTextBlock.Text = $"{item.DateDisplay} • {item.SizeDisplay}";
             PreviewTextBox.Text = fullText;
+            EditButton.IsEnabled = true;
             CopySelectedButton.IsEnabled = true;
             PasteSelectedButton.IsEnabled = _targetWindowHandle != IntPtr.Zero;
         }
@@ -122,14 +195,170 @@ public partial class HistoryWindow : Window
         {
             PreviewMetaTextBlock.Text = "Ошибка расшифровки";
             PreviewTextBox.Text = $"Не удалось расшифровать запись: {ex.Message}";
+            EditButton.IsEnabled = false;
             CopySelectedButton.IsEnabled = false;
             PasteSelectedButton.IsEnabled = false;
         }
     }
 
+    private void OnEditClick(object sender, RoutedEventArgs e)
+    {
+        if (EntriesListBox.SelectedItem is not EntryListItem item || item.Entry.Type != ClipboardEntryType.Text)
+        {
+            return;
+        }
+
+        _isEditing = true;
+        _originalEditText = PreviewTextBox.Text;
+        PreviewTextBox.IsReadOnly = false;
+        PreviewBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246));
+        EditActionsPanel.Visibility = Visibility.Visible;
+        EditButton.IsEnabled = false;
+        PasteSelectedButton.IsEnabled = false;
+        CopySelectedButton.IsEnabled = false;
+        PreviewTextBox.Focus();
+        PreviewTextBox.CaretIndex = PreviewTextBox.Text.Length;
+    }
+
+    private void OnSaveEditClick(object sender, RoutedEventArgs e)
+    {
+        if (EntriesListBox.SelectedItem is not EntryListItem item || _updateTextAction is null)
+        {
+            return;
+        }
+
+        string updatedText = PreviewTextBox.Text;
+        try
+        {
+            _updateTextAction(item.Entry.Id, updatedText);
+            ExitEditMode(restoreOriginalText: false);
+            RefreshCurrentFilter(item.Entry.Id);
+        }
+        catch (Exception ex)
+        {
+            AppMessageBox.Show("Ошибка сохранения", $"Не удалось сохранить изменения: {ex.Message}", AppMessageKind.Error, this);
+        }
+    }
+
+    private void OnCancelEditClick(object sender, RoutedEventArgs e)
+    {
+        ExitEditMode(restoreOriginalText: true);
+    }
+
+    private void ExitEditMode(bool restoreOriginalText)
+    {
+        if (!_isEditing)
+        {
+            return;
+        }
+
+        _isEditing = false;
+        PreviewTextBox.IsReadOnly = true;
+        PreviewBorder.SetResourceReference(Border.BorderBrushProperty, "ThemeInnerPanelBorderBrush");
+        EditActionsPanel.Visibility = Visibility.Collapsed;
+
+        if (restoreOriginalText)
+        {
+            PreviewTextBox.Text = _originalEditText;
+        }
+
+        if (EntriesListBox.SelectedItem is EntryListItem item)
+        {
+            EditButton.IsEnabled = item.Entry.Type == ClipboardEntryType.Text;
+            CopySelectedButton.IsEnabled = true;
+            PasteSelectedButton.IsEnabled = _targetWindowHandle != IntPtr.Zero;
+        }
+    }
+
+    private void OnPinToggleClick(object sender, RoutedEventArgs e)
+    {
+        if (EntriesListBox.SelectedItem is not EntryListItem item || _togglePinAction is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _togglePinAction(item.Entry.Id);
+            RefreshCurrentFilter(item.Entry.Id);
+        }
+        catch (Exception ex)
+        {
+            AppMessageBox.Show("Ошибка", $"Не удалось изменить закрепление: {ex.Message}", AppMessageKind.Error, this);
+        }
+    }
+
+    private void OnDeleteClick(object sender, RoutedEventArgs e)
+    {
+        if (EntriesListBox.SelectedItem is not EntryListItem item || _deleteEntryAction is null)
+        {
+            return;
+        }
+
+        bool confirmed = AppMessageBox.Confirm(
+            "Удаление записи",
+            "Удалить выбранную запись из зашифрованного хранилища?",
+            confirmText: "Удалить",
+            cancelText: "Отмена",
+            kind: AppMessageKind.Warning,
+            isDangerConfirm: true,
+            owner: this);
+
+        if (!confirmed)
+        {
+            return;
+        }
+
+        try
+        {
+            _deleteEntryAction(item.Entry.Id);
+            RefreshCurrentFilter();
+        }
+        catch (Exception ex)
+        {
+            AppMessageBox.Show("Ошибка удаления", $"Не удалось удалить запись: {ex.Message}", AppMessageKind.Error, this);
+        }
+    }
+
+    private void OnClearAllClick(object sender, RoutedEventArgs e)
+    {
+        if (_clearAllAction is null)
+        {
+            return;
+        }
+
+        bool confirmed = AppMessageBox.Confirm(
+            "Очистка всей истории",
+            "Удалить ВСЕ записи из истории, включая закреплённые?\n\nЭто действие необратимо.",
+            confirmText: "Очистить всё",
+            cancelText: "Отмена",
+            kind: AppMessageKind.Warning,
+            isDangerConfirm: true,
+            owner: this);
+
+        if (!confirmed)
+        {
+            return;
+        }
+
+        try
+        {
+            _clearAllAction();
+            SearchTextBox.Text = string.Empty;
+            RefreshCurrentFilter();
+        }
+        catch (Exception ex)
+        {
+            AppMessageBox.Show("Ошибка очистки", $"Не удалось очистить историю: {ex.Message}", AppMessageKind.Error, this);
+        }
+    }
+
     private void OnEntriesDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        PasteSelected();
+        if (!_isEditing)
+        {
+            PasteSelected();
+        }
     }
 
     private void OnPasteSelectedClick(object sender, RoutedEventArgs e)
@@ -139,7 +368,7 @@ public partial class HistoryWindow : Window
 
     private async void PasteSelected()
     {
-        if (EntriesListBox.SelectedItem is not EntryListItem item || _pasteEntryAction is null)
+        if (_isEditing || EntriesListBox.SelectedItem is not EntryListItem item || _pasteEntryAction is null)
         {
             return;
         }
@@ -169,7 +398,7 @@ public partial class HistoryWindow : Window
         }
         finally
         {
-            CopySelectedButton.IsEnabled = EntriesListBox.SelectedItem is EntryListItem;
+            CopySelectedButton.IsEnabled = EntriesListBox.SelectedItem is EntryListItem && !_isEditing;
         }
     }
 
@@ -178,9 +407,16 @@ public partial class HistoryWindow : Window
         if (e.Key == Key.Escape)
         {
             e.Handled = true;
-            Hide();
+            if (_isEditing)
+            {
+                ExitEditMode(restoreOriginalText: true);
+            }
+            else
+            {
+                Hide();
+            }
         }
-        else if (e.Key == Key.Enter && EntriesListBox.SelectedItem is EntryListItem)
+        else if (e.Key == Key.Enter && !_isEditing && EntriesListBox.SelectedItem is EntryListItem)
         {
             e.Handled = true;
             PasteSelected();
@@ -237,6 +473,7 @@ public partial class HistoryWindow : Window
         public ClipboardEntry Entry { get; }
         public string TypeLabel { get; }
         public Brush TypeBadgeBrush { get; }
+        public Visibility PinBadgeVisibility { get; }
         public string DateDisplay { get; }
         public string SizeDisplay { get; }
         public string PreviewText { get; }
@@ -255,6 +492,7 @@ public partial class HistoryWindow : Window
                 TypeBadgeBrush = TextBadgeBrush;
             }
 
+            PinBadgeVisibility = entry.IsPinned ? Visibility.Visible : Visibility.Collapsed;
             DateDisplay = entry.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss");
             SizeDisplay = FormatBytes(entry.PayloadSizeBytes);
             PreviewText = string.IsNullOrEmpty(entry.PreviewText) ? "(пустая строка)" : entry.PreviewText;
