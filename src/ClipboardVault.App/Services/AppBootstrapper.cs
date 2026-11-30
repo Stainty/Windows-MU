@@ -30,6 +30,7 @@ public sealed class AppBootstrapper : IDisposable
     private readonly IClipboardService _clipboardService;
     private readonly IForegroundWindowService _foregroundWindowService;
     private MainWindow? _mainWindow;
+    private HistoryWindow? _historyWindow;
     private bool _isShuttingDown;
     private bool _isUnlockDialogOpen;
 
@@ -90,7 +91,8 @@ public sealed class AppBootstrapper : IDisposable
         {
             _vaultKeyManager.Lock();
             _historyService.ClearInMemory();
-            _mainWindow?.ClearHistoryView();
+            _historyWindow?.ClearHistoryView();
+            _historyWindow?.Hide();
             _mainWindow?.Hide();
             UpdateTrayVaultState();
             _trayService.ShowNotification("Clipboard Vault", "Хранилище заблокировано.");
@@ -259,15 +261,15 @@ public sealed class AppBootstrapper : IDisposable
 
     private void OnHotkeyPressed(object? sender, HotkeyAction action)
     {
-        IntPtr targetWindow = action == HotkeyAction.PasteLatest
+        IntPtr targetWindow = action is HotkeyAction.PasteLatest or HotkeyAction.OpenHistory
             ? _foregroundWindowService.GetCurrentForegroundWindow()
             : IntPtr.Zero;
 
-        _application.Dispatcher.BeginInvoke(() =>
+        _application.Dispatcher.BeginInvoke(async () =>
         {
             if (!_vaultKeyManager.IsUnlocked)
             {
-                OpenOrUnlock(showWindowOnSuccess: action == HotkeyAction.OpenHistory);
+                OpenOrUnlock(showWindowOnSuccess: false);
                 if (!_vaultKeyManager.IsUnlocked)
                 {
                     _trayService.ShowNotification(
@@ -281,20 +283,30 @@ public sealed class AppBootstrapper : IDisposable
             switch (action)
             {
                 case HotkeyAction.SaveClipboard:
-                    HandleSaveClipboard();
+                    await HandleCopyAndSaveAsync();
                     break;
                 case HotkeyAction.PasteLatest:
                     HandlePasteLatest(targetWindow);
                     break;
                 case HotkeyAction.OpenHistory:
-                    ShowMainWindow();
+                    ShowHistoryWindow(targetWindow);
                     break;
             }
         });
     }
 
-    private void HandleSaveClipboard()
+    private async Task HandleCopyAndSaveAsync()
     {
+        bool copied = await Task.Run(() => _foregroundWindowService.CopySelection());
+        if (!copied)
+        {
+            _trayService.ShowNotification(
+                "Clipboard Vault",
+                "Ничего не выделено или активное приложение не обновило буфер обмена.",
+                isError: true);
+            return;
+        }
+
         ClipboardTextReadResult readResult = _clipboardService.TryGetText();
         if (readResult.Status != ClipboardReadStatus.Success || readResult.Text is null)
         {
@@ -308,10 +320,10 @@ public sealed class AppBootstrapper : IDisposable
         try
         {
             ClipboardEntry entry = _historyService.SaveText(readResult.Text);
-            RefreshMainWindowIfCreated();
+            RefreshViewsIfCreated();
             _trayService.ShowNotification(
                 "Clipboard Vault",
-                $"Текст сохранён в историю ({entry.PayloadSizeBytes} Б).");
+                $"Выделение сохранено в историю ({entry.PayloadSizeBytes} Б).");
         }
         catch (Exception ex)
         {
@@ -334,7 +346,12 @@ public sealed class AppBootstrapper : IDisposable
             return;
         }
 
-        if (latest.Type != ClipboardEntryType.Text)
+        PasteEntryToTarget(latest, targetWindow);
+    }
+
+    private void PasteEntryToTarget(ClipboardEntry entry, IntPtr targetWindow)
+    {
+        if (entry.Type != ClipboardEntryType.Text)
         {
             _trayService.ShowNotification(
                 "Clipboard Vault",
@@ -346,7 +363,7 @@ public sealed class AppBootstrapper : IDisposable
         string text;
         try
         {
-            text = _historyService.LoadTextContent(latest);
+            text = _historyService.LoadTextContent(entry);
         }
         catch (Exception ex)
         {
@@ -391,26 +408,11 @@ public sealed class AppBootstrapper : IDisposable
         if (_mainWindow is null)
         {
             _mainWindow = new MainWindow();
-            _mainWindow.ConfigureHandlers(
-                entry => _historyService.LoadTextContent(entry),
-                text =>
-                {
-                    ClipboardWriteResult res = _clipboardService.TrySetText(text);
-                    if (!res.Success)
-                    {
-                        AppMessageBox.Show(
-                            "Буфер обмена",
-                            res.ErrorMessage ?? "Не удалось скопировать текст.",
-                            AppMessageKind.Error,
-                            _mainWindow);
-                    }
-
-                    return res.Success;
-                });
+            _mainWindow.ConfigureHandlers(() => ShowHistoryWindow(IntPtr.Zero));
             _application.MainWindow = _mainWindow;
         }
 
-        RefreshMainWindowIfCreated();
+        RefreshViewsIfCreated();
 
         if (!_mainWindow.IsVisible)
         {
@@ -425,16 +427,53 @@ public sealed class AppBootstrapper : IDisposable
         _mainWindow.Activate();
     }
 
-    private void RefreshMainWindowIfCreated()
+    private void ShowHistoryWindow(IntPtr targetWindow)
     {
-        if (_mainWindow is null)
+        if (_isShuttingDown)
         {
             return;
         }
 
+        EnsureHistoryLoaded();
+
+        if (_historyWindow is null)
+        {
+            _historyWindow = new HistoryWindow();
+            _historyWindow.ConfigureHandlers(
+                entry => _historyService.LoadTextContent(entry),
+                text =>
+                {
+                    ClipboardWriteResult res = _clipboardService.TrySetText(text);
+                    if (!res.Success)
+                    {
+                        AppMessageBox.Show(
+                            "Буфер обмена",
+                            res.ErrorMessage ?? "Не удалось скопировать текст.",
+                            AppMessageKind.Error,
+                            _historyWindow);
+                    }
+
+                    return res.Success;
+                },
+                PasteEntryToTarget);
+        }
+
+        _historyWindow.ShowForTarget(targetWindow, _historyService.Entries);
+    }
+
+    private void RefreshViewsIfCreated()
+    {
         IReadOnlyList<ClipboardEntry> entries = _historyService.Entries;
-        _mainWindow.UpdateVaultStatus(_vaultKeyManager.IsUnlocked, _vaultKeyManager.ProtectionMode, entries.Count);
-        _mainWindow.SetEntries(entries);
+        _mainWindow?.UpdateVaultStatus(
+            _vaultKeyManager.IsUnlocked,
+            _vaultKeyManager.ProtectionMode,
+            entries.Count,
+            VaultStoragePaths.VaultDirectory);
+
+        if (_historyWindow is { IsVisible: true })
+        {
+            _historyWindow.SetEntries(entries);
+        }
     }
 
     public void Shutdown()
@@ -445,6 +484,12 @@ public sealed class AppBootstrapper : IDisposable
         }
 
         _isShuttingDown = true;
+
+        if (_historyWindow is not null)
+        {
+            _historyWindow.AllowClose = true;
+            _historyWindow.Close();
+        }
 
         if (_mainWindow is not null)
         {

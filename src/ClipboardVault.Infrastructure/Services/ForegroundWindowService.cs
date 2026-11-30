@@ -12,16 +12,51 @@ public sealed class ForegroundWindowService : IForegroundWindowService
     private const uint KeyEventFKeyUp = 0x0002;
     private const ushort VkControl = 0x11;
     private const ushort VkMenu = 0x12;
+    private const ushort VkC = 0x43;
     private const ushort VkV = 0x56;
+    private const ushort VkLWin = 0x5B;
+    private const ushort VkRWin = 0x5C;
 
     public IntPtr GetCurrentForegroundWindow()
     {
         return NativeMethods.GetForegroundWindow();
     }
 
+    public bool CopySelection()
+    {
+        WaitForModifiersRelease();
+
+        uint seqBefore = NativeMethods.GetClipboardSequenceNumber();
+
+        var inputs = new INPUT[]
+        {
+            CreateKeyInput(VkControl, keyUp: false),
+            CreateKeyInput(VkC, keyUp: false),
+            CreateKeyInput(VkC, keyUp: true),
+            CreateKeyInput(VkControl, keyUp: true)
+        };
+
+        uint sent = NativeMethods.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+        if (sent != inputs.Length)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < 20; i++)
+        {
+            Thread.Sleep(20);
+            if (NativeMethods.GetClipboardSequenceNumber() != seqBefore)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public bool RestoreFocusAndPaste(IntPtr targetWindowHandle)
     {
-        WaitForAltRelease();
+        WaitForModifiersRelease();
 
         if (targetWindowHandle != IntPtr.Zero && NativeMethods.GetForegroundWindow() != targetWindowHandle)
         {
@@ -45,12 +80,15 @@ public sealed class ForegroundWindowService : IForegroundWindowService
         return sent == inputs.Length;
     }
 
-    private static void WaitForAltRelease()
+    private static void WaitForModifiersRelease()
     {
         for (int i = 0; i < 16; i++)
         {
-            short state = NativeMethods.GetAsyncKeyState(VkMenu);
-            if ((state & 0x8000) == 0)
+            bool altDown = (NativeMethods.GetAsyncKeyState(VkMenu) & 0x8000) != 0;
+            bool lWinDown = (NativeMethods.GetAsyncKeyState(VkLWin) & 0x8000) != 0;
+            bool rWinDown = (NativeMethods.GetAsyncKeyState(VkRWin) & 0x8000) != 0;
+
+            if (!altDown && !lWinDown && !rWinDown)
             {
                 break;
             }
@@ -138,6 +176,9 @@ public sealed class ForegroundWindowService : IForegroundWindowService
 
         [DllImport("user32.dll")]
         public static extern short GetAsyncKeyState(int vKey);
+
+        [DllImport("user32.dll")]
+        public static extern uint GetClipboardSequenceNumber();
 
         [DllImport("user32.dll", SetLastError = true)]
         public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);

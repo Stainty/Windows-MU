@@ -7,5 +7,7 @@ public interface IForegroundWindowService
 {
     IntPtr GetCurrentForegroundWindow();
 
+    bool CopySelection();
+
     bool RestoreFocusAndPaste(IntPtr targetWindowHandle);
 }
