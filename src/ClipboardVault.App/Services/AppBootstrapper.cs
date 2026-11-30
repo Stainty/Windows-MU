@@ -4,14 +4,16 @@ using System.Windows;
 using ClipboardVault.App.Views;
 using ClipboardVault.Core.Hotkeys;
 using ClipboardVault.Core.Services;
+using ClipboardVault.Core.Vault;
 using ClipboardVault.Infrastructure.Hotkeys;
 using ClipboardVault.Infrastructure.Services;
 using ClipboardVault.Infrastructure.Tray;
+using ClipboardVault.Infrastructure.Vault;
 
 namespace ClipboardVault.App.Services;
 
 /// <summary>
-/// Управляет жизненным циклом приложения: single-instance, треем, горячими клавишами и окном.
+/// Управляет жизненным циклом приложения: single-instance, треем, горячими клавишами и разблокировкой хранилища.
 /// </summary>
 public sealed class AppBootstrapper : IDisposable
 {
@@ -22,8 +24,10 @@ public sealed class AppBootstrapper : IDisposable
     private readonly ISingleInstanceService _singleInstanceService;
     private readonly ITrayService _trayService;
     private readonly IHotkeyService _hotkeyService;
+    private readonly IVaultKeyManager _vaultKeyManager;
     private MainWindow? _mainWindow;
     private bool _isShuttingDown;
+    private bool _isUnlockDialogOpen;
 
     public AppBootstrapper(Application application)
     {
@@ -31,6 +35,7 @@ public sealed class AppBootstrapper : IDisposable
         _singleInstanceService = new SingleInstanceService();
         _trayService = new WindowsTrayService(LoadTrayIcon);
         _hotkeyService = new GlobalHotkeyService();
+        _vaultKeyManager = new VaultKeyManager();
     }
 
     public bool Start()
@@ -42,10 +47,10 @@ public sealed class AppBootstrapper : IDisposable
         }
 
         _singleInstanceService.SecondInstanceSignaled += (_, _) =>
-            _application.Dispatcher.BeginInvoke(ShowMainWindow);
+            _application.Dispatcher.BeginInvoke(() => OpenOrUnlock(showWindowOnSuccess: true));
 
         _trayService.OpenRequested += (_, _) =>
-            _application.Dispatcher.BeginInvoke(ShowMainWindow);
+            _application.Dispatcher.BeginInvoke(() => OpenOrUnlock(showWindowOnSuccess: true));
 
         _trayService.SettingsRequested += (_, _) =>
             _application.Dispatcher.BeginInvoke(() =>
@@ -55,6 +60,9 @@ public sealed class AppBootstrapper : IDisposable
                     AppMessageKind.Info,
                     _mainWindow));
 
+        _trayService.LockOrUnlockRequested += (_, _) =>
+            _application.Dispatcher.BeginInvoke(OnLockOrUnlockRequested);
+
         _trayService.ExitRequested += (_, _) =>
             _application.Dispatcher.BeginInvoke(Shutdown);
 
@@ -63,8 +71,138 @@ public sealed class AppBootstrapper : IDisposable
         _hotkeyService.HotkeyPressed += OnHotkeyPressed;
         RegisterDefaultHotkeys();
 
-        ShowMainWindow();
+        OpenOrUnlock(showWindowOnSuccess: true);
         return true;
+    }
+
+    private void OnLockOrUnlockRequested()
+    {
+        if (_vaultKeyManager.IsUnlocked)
+        {
+            _vaultKeyManager.Lock();
+            _mainWindow?.Hide();
+            UpdateTrayVaultState();
+            _trayService.ShowNotification("Clipboard Vault", "Хранилище заблокировано.");
+            return;
+        }
+
+        OpenOrUnlock(showWindowOnSuccess: true);
+    }
+
+    private void OpenOrUnlock(bool showWindowOnSuccess)
+    {
+        if (_isShuttingDown || _isUnlockDialogOpen)
+        {
+            return;
+        }
+
+        if (_vaultKeyManager.IsUnlocked)
+        {
+            UpdateTrayVaultState();
+            if (showWindowOnSuccess)
+            {
+                ShowMainWindow();
+            }
+
+            return;
+        }
+
+        _isUnlockDialogOpen = true;
+        try
+        {
+            while (!_vaultKeyManager.IsUnlocked && !_isShuttingDown)
+            {
+                if (!_vaultKeyManager.IsVaultInitialized)
+                {
+                    var setupWindow = new VaultSetupWindow(_vaultKeyManager);
+                    bool? setupResult = setupWindow.ShowDialog();
+                    if (setupResult != true)
+                    {
+                        break;
+                    }
+
+                    continue;
+                }
+
+                VaultProtectionMode? mode = _vaultKeyManager.ProtectionMode;
+                if (mode == VaultProtectionMode.DpapiCurrentUser)
+                {
+                    VaultUnlockResult dpapiResult = _vaultKeyManager.TryUnlockWithDpapi();
+                    if (dpapiResult.Status == VaultUnlockStatus.Success)
+                    {
+                        break;
+                    }
+
+                    bool reset = AppMessageBox.Confirm(
+                        "Ошибка хранилища",
+                        (dpapiResult.ErrorMessage ?? "Не удалось открыть хранилище.") +
+                        "\n\nСбросить повреждённое хранилище и создать новое?",
+                        confirmText: "Сбросить",
+                        cancelText: "Отмена",
+                        kind: AppMessageKind.Error,
+                        isDangerConfirm: true);
+
+                    if (reset)
+                    {
+                        _vaultKeyManager.ResetVault();
+                        continue;
+                    }
+
+                    break;
+                }
+
+                if (mode == VaultProtectionMode.Password)
+                {
+                    var unlockWindow = new VaultUnlockWindow(_vaultKeyManager);
+                    bool? unlockResult = unlockWindow.ShowDialog();
+                    if (unlockResult == true)
+                    {
+                        break;
+                    }
+
+                    if (unlockWindow.ResetRequested)
+                    {
+                        continue;
+                    }
+
+                    break;
+                }
+
+                // Неизвестный или повреждённый формат
+                bool resetCorrupted = AppMessageBox.Confirm(
+                    "Повреждённое хранилище",
+                    "Не удалось определить режим защиты хранилища.\n\nСбросить хранилище и создать новое?",
+                    confirmText: "Сбросить",
+                    cancelText: "Отмена",
+                    kind: AppMessageKind.Error,
+                    isDangerConfirm: true);
+
+                if (resetCorrupted)
+                {
+                    _vaultKeyManager.ResetVault();
+                    continue;
+                }
+
+                break;
+            }
+        }
+        finally
+        {
+            _isUnlockDialogOpen = false;
+            UpdateTrayVaultState();
+        }
+
+        if (_vaultKeyManager.IsUnlocked && showWindowOnSuccess)
+        {
+            ShowMainWindow();
+        }
+    }
+
+    private void UpdateTrayVaultState()
+    {
+        bool isPasswordMode = _vaultKeyManager.IsVaultInitialized &&
+                              _vaultKeyManager.ProtectionMode == VaultProtectionMode.Password;
+        _trayService.SetVaultState(isPasswordMode, _vaultKeyManager.IsUnlocked);
     }
 
     private void RegisterDefaultHotkeys()
@@ -92,6 +230,15 @@ public sealed class AppBootstrapper : IDisposable
     {
         _application.Dispatcher.BeginInvoke(() =>
         {
+            if (!_vaultKeyManager.IsUnlocked)
+            {
+                OpenOrUnlock(showWindowOnSuccess: action == HotkeyAction.OpenHistory);
+                if (!_vaultKeyManager.IsUnlocked)
+                {
+                    return;
+                }
+            }
+
             switch (action)
             {
                 case HotkeyAction.SaveClipboard:
@@ -123,6 +270,11 @@ public sealed class AppBootstrapper : IDisposable
             _mainWindow = new MainWindow();
             _application.MainWindow = _mainWindow;
         }
+
+        _mainWindow.UpdateVaultStatus(
+            _vaultKeyManager.IsUnlocked,
+            _vaultKeyManager.ProtectionMode,
+            VaultStoragePaths.VaultDirectory);
 
         if (!_mainWindow.IsVisible)
         {
@@ -160,6 +312,7 @@ public sealed class AppBootstrapper : IDisposable
     {
         _hotkeyService.Dispose();
         _trayService.Dispose();
+        _vaultKeyManager.Dispose();
         _singleInstanceService.Dispose();
     }
 

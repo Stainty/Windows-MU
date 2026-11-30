@@ -1,5 +1,6 @@
 ﻿using System.ComponentModel;
 using System.Windows;
+using ClipboardVault.Core.Vault;
 
 namespace ClipboardVault.App;
 
@@ -15,6 +16,19 @@ public partial class MainWindow : Window
         InitializeComponent();
         StateChanged += OnWindowStateChanged;
         Closing += OnWindowClosing;
+    }
+
+    public void UpdateVaultStatus(bool isUnlocked, VaultProtectionMode? mode, string vaultPath)
+    {
+        string modeLabel = mode switch
+        {
+            VaultProtectionMode.DpapiCurrentUser => "без пароля (Windows DPAPI)",
+            VaultProtectionMode.Password => "с паролем (Argon2id)",
+            _ => "не настроено"
+        };
+
+        string stateLabel = isUnlocked ? "разблокировано" : "заблокировано";
+        VaultStatusTextBlock.Text = $"Хранилище: {stateLabel}, режим: {modeLabel}\nПуть: {vaultPath}";
     }
 
     private void OnWindowStateChanged(object? sender, EventArgs e)

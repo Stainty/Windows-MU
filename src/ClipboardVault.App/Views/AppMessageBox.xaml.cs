@@ -12,12 +12,32 @@ public enum AppMessageKind
 
 public partial class AppMessageBox : Window
 {
-    public AppMessageBox(string title, string message, AppMessageKind kind = AppMessageKind.Info)
+    private bool _confirmed;
+
+    public AppMessageBox(
+        string title,
+        string message,
+        AppMessageKind kind = AppMessageKind.Info,
+        string confirmText = "Понятно",
+        string? cancelText = null,
+        bool isDangerConfirm = false)
     {
         InitializeComponent();
         Title = title;
         TitleTextBlock.Text = title;
         MessageTextBlock.Text = message;
+        ConfirmButton.Content = confirmText;
+
+        if (!string.IsNullOrEmpty(cancelText))
+        {
+            CancelButton.Content = cancelText;
+            CancelButton.Visibility = Visibility.Visible;
+        }
+
+        if (isDangerConfirm)
+        {
+            ConfirmButton.Style = (Style)FindResource("DangerButtonStyle");
+        }
 
         switch (kind)
         {
@@ -39,17 +59,43 @@ public partial class AppMessageBox : Window
     public static void Show(string title, string message, AppMessageKind kind = AppMessageKind.Info, Window? owner = null)
     {
         var dialog = new AppMessageBox(title, message, kind);
+        AttachOwner(dialog, owner);
+        dialog.ShowDialog();
+    }
+
+    public static bool Confirm(
+        string title,
+        string message,
+        string confirmText = "Подтвердить",
+        string cancelText = "Отмена",
+        AppMessageKind kind = AppMessageKind.Warning,
+        bool isDangerConfirm = false,
+        Window? owner = null)
+    {
+        var dialog = new AppMessageBox(title, message, kind, confirmText, cancelText, isDangerConfirm);
+        AttachOwner(dialog, owner);
+        dialog.ShowDialog();
+        return dialog._confirmed;
+    }
+
+    private static void AttachOwner(Window dialog, Window? owner)
+    {
         if (owner is not null && owner.IsVisible)
         {
             dialog.Owner = owner;
             dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner;
         }
-
-        dialog.ShowDialog();
     }
 
     private void OnOkClick(object sender, RoutedEventArgs e)
     {
+        _confirmed = true;
+        Close();
+    }
+
+    private void OnCancelClick(object sender, RoutedEventArgs e)
+    {
+        _confirmed = false;
         Close();
     }
 }

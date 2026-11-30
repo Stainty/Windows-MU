@@ -88,7 +88,16 @@
                 <StackPanel Orientation="Horizontal"
                             HorizontalAlignment="Right"
                             Margin="0,16,0,0">
-                    <Button Style="{StaticResource PrimaryButtonStyle}"
+                    <Button x:Name="CancelButton"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Content="Отмена"
+                            MinWidth="96"
+                            Margin="0,0,8,0"
+                            Visibility="Collapsed"
+                            IsCancel="True"
+                            Click="OnCancelClick" />
+                    <Button x:Name="ConfirmButton"
+                            Style="{StaticResource PrimaryButtonStyle}"
                             Content="Понятно"
                             MinWidth="96"
                             IsDefault="True"

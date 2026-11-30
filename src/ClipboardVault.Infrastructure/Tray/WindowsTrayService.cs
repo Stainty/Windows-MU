@@ -12,11 +12,13 @@ public sealed class WindowsTrayService : ITrayService
     private readonly Func<Icon?> _iconFactory;
     private NotifyIcon? _notifyIcon;
     private ContextMenuStrip? _contextMenu;
+    private ToolStripMenuItem? _lockOrUnlockItem;
     private Icon? _ownedIcon;
     private bool _disposed;
 
     public event EventHandler? OpenRequested;
     public event EventHandler? SettingsRequested;
+    public event EventHandler? LockOrUnlockRequested;
     public event EventHandler? ExitRequested;
 
     public WindowsTrayService(Func<Icon?> iconFactory)
@@ -72,15 +74,33 @@ public sealed class WindowsTrayService : ITrayService
         var settingsItem = new ToolStripMenuItem("Настройки");
         settingsItem.Click += (_, _) => SettingsRequested?.Invoke(this, EventArgs.Empty);
 
+        _lockOrUnlockItem = new ToolStripMenuItem("Заблокировать хранилище")
+        {
+            Visible = false
+        };
+        _lockOrUnlockItem.Click += (_, _) => LockOrUnlockRequested?.Invoke(this, EventArgs.Empty);
+
         var exitItem = new ToolStripMenuItem("Выход");
         exitItem.Click += (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty);
 
         menu.Items.Add(openItem);
         menu.Items.Add(settingsItem);
+        menu.Items.Add(_lockOrUnlockItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(exitItem);
 
         return menu;
+    }
+
+    public void SetVaultState(bool isPasswordMode, bool isUnlocked)
+    {
+        if (_disposed || _lockOrUnlockItem is null)
+        {
+            return;
+        }
+
+        _lockOrUnlockItem.Visible = isPasswordMode;
+        _lockOrUnlockItem.Text = isUnlocked ? "Заблокировать хранилище" : "Разблокировать хранилище";
     }
 
     public void Dispose()
