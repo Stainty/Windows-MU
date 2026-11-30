@@ -304,8 +304,22 @@ public sealed class AppBootstrapper : IDisposable
             _settingsWindow.WindowStartupLocation = WindowStartupLocation.CenterOwner;
         }
 
-        _settingsWindow.ShowDialog();
-        _settingsWindow = null;
+        // Отключаем глобальные горячие клавиши, пока открыты настройки,
+        // чтобы они не срабатывали и не перехватывались при переназначении.
+        _hotkeyService.UnregisterAll();
+        bool? saved = false;
+        try
+        {
+            saved = _settingsWindow.ShowDialog();
+        }
+        finally
+        {
+            _settingsWindow = null;
+            if (saved != true)
+            {
+                RegisterHotkeysFromSettings(showWarningOnConflict: false);
+            }
+        }
     }
 
     private IReadOnlyList<HotkeyRegistrationResult> ApplyUpdatedSettings(AppSettings updated)
@@ -313,8 +327,8 @@ public sealed class AppBootstrapper : IDisposable
         IReadOnlyList<HotkeyRegistrationResult> regResults = _hotkeyService.RegisterAll(updated.ToHotkeyBindings());
         if (regResults.Any(r => !r.Success))
         {
-            // Откатываем регистрацию к предыдущим рабочим сочетаниям при конфликте.
-            _hotkeyService.RegisterAll(_settings.ToHotkeyBindings());
+            // Пока окно настроек ещё открыто, оставляем горячие клавиши отключёнными.
+            _hotkeyService.UnregisterAll();
             return regResults;
         }
 
