@@ -11,7 +11,14 @@ public sealed class ForegroundWindowService : IForegroundWindowService
     private const int InputKeyboard = 1;
     private const uint KeyEventFKeyUp = 0x0002;
     private const ushort VkControl = 0x11;
+    private const ushort VkLControl = 0xA2;
+    private const ushort VkRControl = 0xA3;
     private const ushort VkMenu = 0x12;
+    private const ushort VkLMenu = 0xA4;
+    private const ushort VkRMenu = 0xA5;
+    private const ushort VkShift = 0x10;
+    private const ushort VkLShift = 0xA0;
+    private const ushort VkRShift = 0xA1;
     private const ushort VkC = 0x43;
     private const ushort VkV = 0x56;
     private const ushort VkLWin = 0x5B;
@@ -82,18 +89,51 @@ public sealed class ForegroundWindowService : IForegroundWindowService
 
     private static void WaitForModifiersRelease()
     {
-        for (int i = 0; i < 16; i++)
+        for (int i = 0; i < 20; i++)
         {
-            bool altDown = (NativeMethods.GetAsyncKeyState(VkMenu) & 0x8000) != 0;
-            bool lWinDown = (NativeMethods.GetAsyncKeyState(VkLWin) & 0x8000) != 0;
-            bool rWinDown = (NativeMethods.GetAsyncKeyState(VkRWin) & 0x8000) != 0;
-
-            if (!altDown && !lWinDown && !rWinDown)
+            if (!IsAnyBlockingModifierDown())
             {
-                break;
+                return;
             }
 
             Thread.Sleep(15);
+        }
+
+        // Если пользователь всё ещё удерживает Alt/Win/Shift, принудительно отпускаем их логическое состояние,
+        // чтобы SendInput(Ctrl+C / Ctrl+V) не превратился в Ctrl+Alt+...
+        var releaseInputs = new List<INPUT>();
+        AddKeyUpIfDown(releaseInputs, VkLMenu);
+        AddKeyUpIfDown(releaseInputs, VkRMenu);
+        AddKeyUpIfDown(releaseInputs, VkLWin);
+        AddKeyUpIfDown(releaseInputs, VkRWin);
+        AddKeyUpIfDown(releaseInputs, VkLShift);
+        AddKeyUpIfDown(releaseInputs, VkRShift);
+        AddKeyUpIfDown(releaseInputs, VkRControl);
+
+        if (releaseInputs.Count > 0)
+        {
+            NativeMethods.SendInput((uint)releaseInputs.Count, releaseInputs.ToArray(), Marshal.SizeOf<INPUT>());
+            Thread.Sleep(15);
+        }
+    }
+
+    private static bool IsAnyBlockingModifierDown()
+    {
+        return IsKeyDown(VkMenu) ||
+               IsKeyDown(VkLWin) ||
+               IsKeyDown(VkRWin) ||
+               IsKeyDown(VkShift) ||
+               IsKeyDown(VkLControl) ||
+               IsKeyDown(VkRControl);
+    }
+
+    private static bool IsKeyDown(int vk) => (NativeMethods.GetAsyncKeyState(vk) & 0x8000) != 0;
+
+    private static void AddKeyUpIfDown(List<INPUT> inputs, ushort vk)
+    {
+        if (IsKeyDown(vk))
+        {
+            inputs.Add(CreateKeyInput(vk, keyUp: true));
         }
     }
 
