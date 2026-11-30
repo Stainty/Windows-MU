@@ -56,7 +56,7 @@
                                    Foreground="{DynamicResource ThemeTextPrimaryBrush}"
                                    FontSize="15"
                                    FontWeight="SemiBold" />
-                        <TextBlock Text="Нажмите на поле и введите сочетание клавиш или кнопку мыши (СКМ, Mouse4/Mouse5, в т.ч. с Alt/Ctrl/Shift/Win)."
+                        <TextBlock Text="Нажмите на поле и введите сочетание клавиш или кнопку мыши (СКМ, Mouse4/Mouse5, ЛКМ/ПКМ с модификатором)."
                                    Foreground="{DynamicResource ThemeTextSecondaryBrush}"
                                    FontSize="12"
                                    TextWrapping="Wrap"

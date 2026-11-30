@@ -12,7 +12,8 @@ public enum MouseBindingButton
     Middle = 1,
     XButton1 = 2,
     XButton2 = 3,
-    Right = 4
+    Right = 4,
+    Left = 5
 }
 
 /// <summary>

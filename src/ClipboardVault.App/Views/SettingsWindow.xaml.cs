@@ -141,7 +141,8 @@ public partial class SettingsWindow : Window
 
     private void OnHotkeyBoxPreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.Left)
+        HotkeyModifiers hkMods = GetCurrentKeyboardModifiers();
+        if (e.ChangedButton == MouseButton.Left && hkMods == HotkeyModifiers.None)
         {
             return;
         }
@@ -156,6 +157,7 @@ public partial class SettingsWindow : Window
 
         MouseBindingButton mouseBtn = e.ChangedButton switch
         {
+            MouseButton.Left => MouseBindingButton.Left,
             MouseButton.Middle => MouseBindingButton.Middle,
             MouseButton.XButton1 => MouseBindingButton.XButton1,
             MouseButton.XButton2 => MouseBindingButton.XButton2,
@@ -168,7 +170,6 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        HotkeyModifiers hkMods = GetCurrentKeyboardModifiers();
         if (mouseBtn == MouseBindingButton.Right && hkMods == HotkeyModifiers.None)
         {
             ShowError("Правая кнопка мыши допустима только с модификатором (Alt, Ctrl, Shift или Win), чтобы не блокировать контекстное меню.");
@@ -177,6 +178,7 @@ public partial class SettingsWindow : Window
 
         string buttonLabel = mouseBtn switch
         {
+            MouseBindingButton.Left => "ЛКМ",
             MouseBindingButton.Middle => "СКМ",
             MouseBindingButton.XButton1 => "Mouse4",
             MouseBindingButton.XButton2 => "Mouse5",

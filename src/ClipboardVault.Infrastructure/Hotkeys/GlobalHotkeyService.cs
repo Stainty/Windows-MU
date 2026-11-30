@@ -16,6 +16,7 @@ public sealed class GlobalHotkeyService : IHotkeyService
     private const int ErrorHotkeyAlreadyRegistered = 1409;
 
     private const int WhMouseLl = 14;
+    private const int WmLButtonDown = 0x0201;
     private const int WmRButtonDown = 0x0204;
     private const int WmMButtonDown = 0x0207;
     private const int WmXButtonDown = 0x020B;
@@ -154,6 +155,10 @@ public sealed class GlobalHotkeyService : IHotkeyService
             if (msg == WmMButtonDown)
             {
                 button = MouseBindingButton.Middle;
+            }
+            else if (msg == WmLButtonDown)
+            {
+                button = MouseBindingButton.Left;
             }
             else if (msg == WmRButtonDown)
             {
