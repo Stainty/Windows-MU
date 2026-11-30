@@ -27,5 +27,11 @@ public interface IVaultRepository
 
     string LoadTextContent(byte[] vaultKey, ClipboardEntry entry);
 
+    Task<IReadOnlyList<string>> DecryptFileGroupToDirectoryAsync(
+        byte[] vaultKey,
+        ClipboardEntry entry,
+        string targetDirectory,
+        CancellationToken cancellationToken = default);
+
     void CleanupOrphanTempFiles();
 }

@@ -213,6 +213,28 @@ public sealed class HistoryService
         }
     }
 
+    public async Task<IReadOnlyList<string>> DecryptFileGroupToDirectoryAsync(
+        ClipboardEntry entry,
+        string targetDirectory,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureLoaded();
+
+        byte[] vaultKey = _keyManager.GetVaultKeyCopy();
+        try
+        {
+            return await _repository.DecryptFileGroupToDirectoryAsync(
+                vaultKey,
+                entry,
+                targetDirectory,
+                cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(vaultKey);
+        }
+    }
+
     private void EnsureLoaded()
     {
         if (!_isLoaded)

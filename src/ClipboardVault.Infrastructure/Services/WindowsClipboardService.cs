@@ -149,4 +149,66 @@ public sealed class WindowsClipboardService : IClipboardService
 
         return new ClipboardWriteResult(false, "Буфер обмена временно недоступен.");
     }
+
+    public ClipboardWriteResult TrySetFileDropList(IReadOnlyList<string> filePaths)
+    {
+        if (filePaths.Count == 0)
+        {
+            return new ClipboardWriteResult(false, "Список файлов для вставки пуст.");
+        }
+
+        var dropList = new StringCollection();
+        foreach (string path in filePaths)
+        {
+            dropList.Add(path);
+        }
+
+        for (int attempt = 0; attempt < MaxRetries; attempt++)
+        {
+            try
+            {
+                Clipboard.SetFileDropList(dropList);
+                return new ClipboardWriteResult(true);
+            }
+            catch (ExternalException) when (attempt < MaxRetries - 1)
+            {
+                Thread.Sleep(RetryDelayMs);
+            }
+            catch (ExternalException)
+            {
+                return new ClipboardWriteResult(
+                    false,
+                    "Не удалось поместить файлы в буфер обмена: он занят другим приложением.");
+            }
+        }
+
+        return new ClipboardWriteResult(false, "Буфер обмена временно недоступен.");
+    }
+
+    public IReadOnlyList<string>? TryGetCurrentFileDropPaths()
+    {
+        try
+        {
+            if (!Clipboard.ContainsFileDropList())
+            {
+                return null;
+            }
+
+            StringCollection dropList = Clipboard.GetFileDropList();
+            var paths = new List<string>(dropList.Count);
+            foreach (string? item in dropList)
+            {
+                if (!string.IsNullOrWhiteSpace(item))
+                {
+                    paths.Add(item);
+                }
+            }
+
+            return paths;
+        }
+        catch (ExternalException)
+        {
+            return null;
+        }
+    }
 }

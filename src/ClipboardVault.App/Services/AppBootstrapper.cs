@@ -29,6 +29,7 @@ public sealed class AppBootstrapper : IDisposable
     private readonly HistoryService _historyService;
     private readonly IClipboardService _clipboardService;
     private readonly IForegroundWindowService _foregroundWindowService;
+    private readonly ITemporaryFileService _temporaryFileService;
     private MainWindow? _mainWindow;
     private HistoryWindow? _historyWindow;
     private bool _isShuttingDown;
@@ -46,6 +47,7 @@ public sealed class AppBootstrapper : IDisposable
         _historyService = new HistoryService(_vaultKeyManager, repository);
         _clipboardService = new WindowsClipboardService();
         _foregroundWindowService = new ForegroundWindowService();
+        _temporaryFileService = new TemporaryFileService(_clipboardService);
     }
 
     public bool Start()
@@ -55,6 +57,8 @@ public sealed class AppBootstrapper : IDisposable
             _singleInstanceService.SignalPrimaryInstance();
             return false;
         }
+
+        _temporaryFileService.CleanupStaleDirectoriesOnStartup(_clipboardService.TryGetCurrentFileDropPaths());
 
         _singleInstanceService.SecondInstanceSignaled += (_, _) =>
             _application.Dispatcher.BeginInvoke(() => OpenOrUnlock(showWindowOnSuccess: true));
@@ -286,7 +290,7 @@ public sealed class AppBootstrapper : IDisposable
                     await HandleCopyAndSaveAsync();
                     break;
                 case HotkeyAction.PasteLatest:
-                    HandlePasteLatest(targetWindow);
+                    await HandlePasteLatestAsync(targetWindow);
                     break;
                 case HotkeyAction.OpenHistory:
                     ShowHistoryWindow(targetWindow);
@@ -348,7 +352,7 @@ public sealed class AppBootstrapper : IDisposable
         }
     }
 
-    private void HandlePasteLatest(IntPtr targetWindow)
+    private async Task HandlePasteLatestAsync(IntPtr targetWindow)
     {
         ClipboardEntry? latest = _historyService.GetLatestEntry();
         if (latest is null)
@@ -360,45 +364,18 @@ public sealed class AppBootstrapper : IDisposable
             return;
         }
 
-        PasteEntryToTarget(latest, targetWindow);
+        await PasteEntryToTargetAsync(latest, targetWindow);
     }
 
-    private void PasteEntryToTarget(ClipboardEntry entry, IntPtr targetWindow)
+    private async Task PasteEntryToTargetAsync(ClipboardEntry entry, IntPtr targetWindow)
     {
-        if (entry.Type != ClipboardEntryType.Text)
+        bool prepared = await PrepareEntryInClipboardAsync(entry, showModalErrorOwner: null);
+        if (!prepared)
         {
-            _trayService.ShowNotification(
-                "Clipboard Vault",
-                "Вставка файлов будет добавлена на этапе 5.",
-                isError: true);
             return;
         }
 
-        string text;
-        try
-        {
-            text = _historyService.LoadTextContent(entry);
-        }
-        catch (Exception ex)
-        {
-            _trayService.ShowNotification(
-                "Ошибка расшифровки",
-                $"Не удалось расшифровать запись: {ex.Message}",
-                isError: true);
-            return;
-        }
-
-        ClipboardWriteResult writeResult = _clipboardService.TrySetText(text);
-        if (!writeResult.Success)
-        {
-            _trayService.ShowNotification(
-                "Clipboard Vault",
-                writeResult.ErrorMessage ?? "Не удалось поместить текст в буфер обмена.",
-                isError: true);
-            return;
-        }
-
-        _ = Task.Run(() =>
+        await Task.Run(() =>
         {
             bool pasted = _foregroundWindowService.RestoreFocusAndPaste(targetWindow);
             if (!pasted)
@@ -410,6 +387,87 @@ public sealed class AppBootstrapper : IDisposable
                         isError: true));
             }
         });
+    }
+
+    private async Task<bool> PrepareEntryInClipboardAsync(ClipboardEntry entry, Window? showModalErrorOwner)
+    {
+        if (entry.Type == ClipboardEntryType.FileGroup)
+        {
+            string? stagingDir = null;
+            try
+            {
+                stagingDir = _temporaryFileService.CreateStagingDirectory();
+                IReadOnlyList<string> tempPaths = await _historyService.DecryptFileGroupToDirectoryAsync(entry, stagingDir);
+
+                ClipboardWriteResult writeResult = _clipboardService.TrySetFileDropList(tempPaths);
+                if (!writeResult.Success)
+                {
+                    TryDeleteDirectoryBestEffort(stagingDir);
+                    ShowClipboardError(writeResult.ErrorMessage ?? "Не удалось поместить файлы в буфер обмена.", showModalErrorOwner);
+                    return false;
+                }
+
+                _temporaryFileService.TrackActiveStagingDirectory(stagingDir);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (stagingDir is not null)
+                {
+                    TryDeleteDirectoryBestEffort(stagingDir);
+                }
+
+                ShowClipboardError($"Не удалось расшифровать файлы: {ex.Message}", showModalErrorOwner);
+                return false;
+            }
+        }
+
+        string text;
+        try
+        {
+            text = _historyService.LoadTextContent(entry);
+        }
+        catch (Exception ex)
+        {
+            ShowClipboardError($"Не удалось расшифровать запись: {ex.Message}", showModalErrorOwner);
+            return false;
+        }
+
+        ClipboardWriteResult textWriteResult = _clipboardService.TrySetText(text);
+        if (!textWriteResult.Success)
+        {
+            ShowClipboardError(textWriteResult.ErrorMessage ?? "Не удалось поместить текст в буфер обмена.", showModalErrorOwner);
+            return false;
+        }
+
+        return true;
+    }
+
+    private void ShowClipboardError(string message, Window? modalOwner)
+    {
+        if (modalOwner is { IsVisible: true })
+        {
+            AppMessageBox.Show("Ошибка буфера обмена", message, AppMessageKind.Error, modalOwner);
+        }
+        else
+        {
+            _trayService.ShowNotification("Clipboard Vault", message, isError: true);
+        }
+    }
+
+    private static void TryDeleteDirectoryBestEffort(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+        }
+        catch
+        {
+            // Очистка при ошибке расшифровки — best-effort.
+        }
     }
 
     private void ShowMainWindow()
@@ -455,21 +513,8 @@ public sealed class AppBootstrapper : IDisposable
             _historyWindow = new HistoryWindow();
             _historyWindow.ConfigureHandlers(
                 entry => _historyService.LoadTextContent(entry),
-                text =>
-                {
-                    ClipboardWriteResult res = _clipboardService.TrySetText(text);
-                    if (!res.Success)
-                    {
-                        AppMessageBox.Show(
-                            "Буфер обмена",
-                            res.ErrorMessage ?? "Не удалось скопировать текст.",
-                            AppMessageKind.Error,
-                            _historyWindow);
-                    }
-
-                    return res.Success;
-                },
-                PasteEntryToTarget);
+                entry => PrepareEntryInClipboardAsync(entry, _historyWindow),
+                PasteEntryToTargetAsync);
         }
 
         _historyWindow.ShowForTarget(targetWindow, _historyService.Entries);
@@ -519,6 +564,7 @@ public sealed class AppBootstrapper : IDisposable
     {
         _hotkeyService.Dispose();
         _trayService.Dispose();
+        _temporaryFileService.Dispose();
         _historyService.ClearInMemory();
         _vaultKeyManager.Dispose();
         _singleInstanceService.Dispose();

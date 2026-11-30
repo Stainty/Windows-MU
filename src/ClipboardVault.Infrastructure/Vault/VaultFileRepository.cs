@@ -249,6 +249,86 @@ public sealed class VaultFileRepository : IVaultRepository
         }
     }
 
+    public async Task<IReadOnlyList<string>> DecryptFileGroupToDirectoryAsync(
+        byte[] vaultKey,
+        ClipboardEntry entry,
+        string targetDirectory,
+        CancellationToken cancellationToken = default)
+    {
+        var resultPaths = new List<string>(entry.Files.Count);
+        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (StoredFileItem item in entry.Files)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            string objectPath = Path.Combine(VaultStoragePaths.ObjectsDirectory, item.ObjectFileName);
+            if (!File.Exists(objectPath))
+            {
+                throw new FileNotFoundException("Зашифрованный файл из группы не найден в хранилище.", item.FileName);
+            }
+
+            string safeName = Path.GetFileName(item.FileName);
+            if (string.IsNullOrWhiteSpace(safeName))
+            {
+                safeName = $"{item.ObjectId:N}.bin";
+            }
+
+            string uniqueName = EnsureUniqueFileName(safeName, usedNames);
+            string destPath = Path.Combine(targetDirectory, uniqueName);
+
+            await using var sourceStream = new FileStream(
+                objectPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                bufferSize: 64 * 1024,
+                useAsync: true);
+
+            await using var destStream = new FileStream(
+                destPath,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 64 * 1024,
+                useAsync: true);
+
+            await _crypto.DecryptFileStreamAsync(
+                vaultKey,
+                item.ObjectId,
+                sourceStream,
+                destStream,
+                cancellationToken).ConfigureAwait(false);
+
+            await destStream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            resultPaths.Add(destPath);
+        }
+
+        return resultPaths;
+    }
+
+    private static string EnsureUniqueFileName(string fileName, HashSet<string> usedNames)
+    {
+        if (usedNames.Add(fileName))
+        {
+            return fileName;
+        }
+
+        string stem = Path.GetFileNameWithoutExtension(fileName);
+        string ext = Path.GetExtension(fileName);
+        int counter = 2;
+        while (true)
+        {
+            string candidate = $"{stem} ({counter}){ext}";
+            if (usedNames.Add(candidate))
+            {
+                return candidate;
+            }
+
+            counter++;
+        }
+    }
+
     public void CleanupOrphanTempFiles()
     {
         if (Directory.Exists(VaultStoragePaths.VaultDirectory))

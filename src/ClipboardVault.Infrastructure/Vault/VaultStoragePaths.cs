@@ -18,9 +18,18 @@ public static class VaultStoragePaths
 
     public static string ObjectsDirectory => Path.Combine(VaultDirectory, "objects");
 
+    public static string TempDirectory => Path.Combine(AppDataRoot, "Temp");
+
     public static string KeyEnvelopePath => Path.Combine(VaultDirectory, "key-envelope.bin");
 
     public static string ManifestPath => Path.Combine(VaultDirectory, "manifest.enc");
+
+    public static void EnsureTempRootCreated()
+    {
+        Directory.CreateDirectory(AppDataRoot);
+        DirectoryInfo tempInfo = Directory.CreateDirectory(TempDirectory);
+        ApplyCurrentUserOnlyAcl(tempInfo);
+    }
 
     public static void EnsureVaultDirectoriesCreated()
     {

@@ -11,8 +11,8 @@ namespace ClipboardVault.App.Views;
 public partial class HistoryWindow : Window
 {
     private Func<ClipboardEntry, string>? _loadContentFunc;
-    private Func<string, bool>? _copyToClipboardFunc;
-    private Action<ClipboardEntry, IntPtr>? _pasteEntryAction;
+    private Func<ClipboardEntry, Task<bool>>? _copyEntryToClipboardFunc;
+    private Func<ClipboardEntry, IntPtr, Task>? _pasteEntryAction;
     private IntPtr _targetWindowHandle;
 
     public bool AllowClose { get; set; }
@@ -26,11 +26,11 @@ public partial class HistoryWindow : Window
 
     public void ConfigureHandlers(
         Func<ClipboardEntry, string> loadContentFunc,
-        Func<string, bool> copyToClipboardFunc,
-        Action<ClipboardEntry, IntPtr> pasteEntryAction)
+        Func<ClipboardEntry, Task<bool>> copyEntryToClipboardFunc,
+        Func<ClipboardEntry, IntPtr, Task> pasteEntryAction)
     {
         _loadContentFunc = loadContentFunc;
-        _copyToClipboardFunc = copyToClipboardFunc;
+        _copyEntryToClipboardFunc = copyEntryToClipboardFunc;
         _pasteEntryAction = pasteEntryAction;
     }
 
@@ -107,7 +107,7 @@ public partial class HistoryWindow : Window
 
                 PreviewMetaTextBlock.Text = $"{item.DateDisplay} • {item.SizeDisplay}";
                 PreviewTextBox.Text = sb.ToString();
-                CopySelectedButton.IsEnabled = false;
+                CopySelectedButton.IsEnabled = true;
                 PasteSelectedButton.IsEnabled = _targetWindowHandle != IntPtr.Zero;
                 return;
             }
@@ -137,7 +137,7 @@ public partial class HistoryWindow : Window
         PasteSelected();
     }
 
-    private void PasteSelected()
+    private async void PasteSelected()
     {
         if (EntriesListBox.SelectedItem is not EntryListItem item || _pasteEntryAction is null)
         {
@@ -146,19 +146,30 @@ public partial class HistoryWindow : Window
 
         IntPtr target = _targetWindowHandle;
         Hide();
-        _pasteEntryAction(item.Entry, target);
+        await _pasteEntryAction(item.Entry, target);
     }
 
-    private void OnCopySelectedClick(object sender, RoutedEventArgs e)
+    private async void OnCopySelectedClick(object sender, RoutedEventArgs e)
     {
-        if (_copyToClipboardFunc is null || string.IsNullOrEmpty(PreviewTextBox.Text))
+        if (EntriesListBox.SelectedItem is not EntryListItem item || _copyEntryToClipboardFunc is null)
         {
             return;
         }
 
-        if (_copyToClipboardFunc(PreviewTextBox.Text))
+        CopySelectedButton.IsEnabled = false;
+        try
         {
-            AppMessageBox.Show("Буфер обмена", "Текст скопирован в системный буфер обмена.", AppMessageKind.Info, this);
+            if (await _copyEntryToClipboardFunc(item.Entry))
+            {
+                string message = item.Entry.Type == ClipboardEntryType.FileGroup
+                    ? "Файлы помещены в системный буфер обмена."
+                    : "Текст скопирован в системный буфер обмена.";
+                AppMessageBox.Show("Буфер обмена", message, AppMessageKind.Info, this);
+            }
+        }
+        finally
+        {
+            CopySelectedButton.IsEnabled = EntriesListBox.SelectedItem is EntryListItem;
         }
     }
 

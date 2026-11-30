@@ -41,4 +41,8 @@ public interface IClipboardService
     ClipboardTextReadResult TryGetText();
 
     ClipboardWriteResult TrySetText(string text);
+
+    ClipboardWriteResult TrySetFileDropList(IReadOnlyList<string> filePaths);
+
+    IReadOnlyList<string>? TryGetCurrentFileDropPaths();
 }
