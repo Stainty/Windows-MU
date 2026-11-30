@@ -135,28 +135,107 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        string display = BuildDisplayName(hkMods, key);
-        var gesture = new HotkeyGesture(hkMods, vk, display);
+        string display = BuildDisplayName(hkMods, key.ToString());
+        AssignBinding(sender, new HotkeyGesture(hkMods, vk, display, BindingInputKind.Keyboard, MouseBindingButton.None));
+    }
 
+    private void OnHotkeyBoxPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        HideError();
+
+        if (sender is TextBox tb)
+        {
+            tb.Focus();
+        }
+
+        MouseBindingButton mouseBtn = e.ChangedButton switch
+        {
+            MouseButton.Middle => MouseBindingButton.Middle,
+            MouseButton.XButton1 => MouseBindingButton.XButton1,
+            MouseButton.XButton2 => MouseBindingButton.XButton2,
+            MouseButton.Right => MouseBindingButton.Right,
+            _ => MouseBindingButton.None
+        };
+
+        if (mouseBtn == MouseBindingButton.None)
+        {
+            return;
+        }
+
+        HotkeyModifiers hkMods = GetCurrentKeyboardModifiers();
+        if (mouseBtn == MouseBindingButton.Right && hkMods == HotkeyModifiers.None)
+        {
+            ShowError("Правая кнопка мыши допустима только с модификатором (Alt, Ctrl, Shift или Win), чтобы не блокировать контекстное меню.");
+            return;
+        }
+
+        string buttonLabel = mouseBtn switch
+        {
+            MouseBindingButton.Middle => "СКМ",
+            MouseBindingButton.XButton1 => "Mouse4",
+            MouseBindingButton.XButton2 => "Mouse5",
+            MouseBindingButton.Right => "ПКМ",
+            _ => mouseBtn.ToString()
+        };
+
+        string display = BuildDisplayName(hkMods, buttonLabel);
+        AssignBinding(sender, new HotkeyGesture(hkMods, 0, display, BindingInputKind.Mouse, mouseBtn));
+    }
+
+    private static HotkeyModifiers GetCurrentKeyboardModifiers()
+    {
+        ModifierKeys mods = Keyboard.Modifiers;
+        HotkeyModifiers hkMods = HotkeyModifiers.None;
+        if (mods.HasFlag(ModifierKeys.Alt))
+        {
+            hkMods |= HotkeyModifiers.Alt;
+        }
+
+        if (mods.HasFlag(ModifierKeys.Control))
+        {
+            hkMods |= HotkeyModifiers.Control;
+        }
+
+        if (mods.HasFlag(ModifierKeys.Shift))
+        {
+            hkMods |= HotkeyModifiers.Shift;
+        }
+
+        if (mods.HasFlag(ModifierKeys.Windows))
+        {
+            hkMods |= HotkeyModifiers.Win;
+        }
+
+        return hkMods;
+    }
+
+    private void AssignBinding(object sender, HotkeyGesture gesture)
+    {
         if (ReferenceEquals(sender, SaveHotkeyTextBox))
         {
             _saveGesture = gesture;
-            SaveHotkeyTextBox.Text = display;
+            SaveHotkeyTextBox.Text = gesture.DisplayName;
         }
         else if (ReferenceEquals(sender, PasteHotkeyTextBox))
         {
             _pasteGesture = gesture;
-            PasteHotkeyTextBox.Text = display;
+            PasteHotkeyTextBox.Text = gesture.DisplayName;
         }
         else if (ReferenceEquals(sender, HistoryHotkeyTextBox))
         {
             _historyGesture = gesture;
-            HistoryHotkeyTextBox.Text = display;
+            HistoryHotkeyTextBox.Text = gesture.DisplayName;
         }
         else if (ReferenceEquals(sender, QuickClipboardHotkeyTextBox))
         {
             _quickClipboardGesture = gesture;
-            QuickClipboardHotkeyTextBox.Text = display;
+            QuickClipboardHotkeyTextBox.Text = gesture.DisplayName;
         }
     }
 
@@ -292,7 +371,8 @@ public partial class SettingsWindow : Window
 
     private bool HasDuplicateHotkeys()
     {
-        static string KeyOf(HotkeyGesture g) => $"{(int)g.Modifiers}:{g.VirtualKey}";
+        static string KeyOf(HotkeyGesture g) =>
+            $"{(int)g.InputKind}:{(int)g.Modifiers}:{g.VirtualKey}:{(int)g.MouseButton}";
         var keys = new[]
         {
             KeyOf(_saveGesture),
@@ -309,7 +389,7 @@ public partial class SettingsWindow : Window
             or Key.LeftShift or Key.RightShift
             or Key.LWin or Key.RWin;
 
-    private static string BuildDisplayName(HotkeyModifiers mods, Key key)
+    private static string BuildDisplayName(HotkeyModifiers mods, string keyName)
     {
         var parts = new List<string>();
         if (mods.HasFlag(HotkeyModifiers.Win))
@@ -332,7 +412,7 @@ public partial class SettingsWindow : Window
             parts.Add("Shift");
         }
 
-        parts.Add(key.ToString());
+        parts.Add(keyName);
         return string.Join("+", parts);
     }
 

@@ -56,7 +56,7 @@
                                    Foreground="{DynamicResource ThemeTextPrimaryBrush}"
                                    FontSize="15"
                                    FontWeight="SemiBold" />
-                        <TextBlock Text="Нажмите на поле и введите новое сочетание (обязательно с Alt, Ctrl, Shift или Win)."
+                        <TextBlock Text="Нажмите на поле и введите сочетание клавиш или кнопку мыши (СКМ, Mouse4/Mouse5, в т.ч. с Alt/Ctrl/Shift/Win)."
                                    Foreground="{DynamicResource ThemeTextSecondaryBrush}"
                                    FontSize="12"
                                    TextWrapping="Wrap"
@@ -75,7 +75,8 @@
                                      Grid.Column="1"
                                      Style="{StaticResource DarkTextBoxStyle}"
                                      IsReadOnly="True"
-                                     PreviewKeyDown="OnHotkeyBoxPreviewKeyDown" />
+                                     PreviewKeyDown="OnHotkeyBoxPreviewKeyDown"
+                                     PreviewMouseDown="OnHotkeyBoxPreviewMouseDown" />
                         </Grid>
 
                         <Grid Margin="0,0,0,8">
@@ -91,7 +92,8 @@
                                      Grid.Column="1"
                                      Style="{StaticResource DarkTextBoxStyle}"
                                      IsReadOnly="True"
-                                     PreviewKeyDown="OnHotkeyBoxPreviewKeyDown" />
+                                     PreviewKeyDown="OnHotkeyBoxPreviewKeyDown"
+                                     PreviewMouseDown="OnHotkeyBoxPreviewMouseDown" />
                         </Grid>
 
                         <Grid Margin="0,0,0,8">
@@ -107,7 +109,8 @@
                                      Grid.Column="1"
                                      Style="{StaticResource DarkTextBoxStyle}"
                                      IsReadOnly="True"
-                                     PreviewKeyDown="OnHotkeyBoxPreviewKeyDown" />
+                                     PreviewKeyDown="OnHotkeyBoxPreviewKeyDown"
+                                     PreviewMouseDown="OnHotkeyBoxPreviewMouseDown" />
                         </Grid>
 
                         <Grid>
@@ -123,7 +126,8 @@
                                      Grid.Column="1"
                                      Style="{StaticResource DarkTextBoxStyle}"
                                      IsReadOnly="True"
-                                     PreviewKeyDown="OnHotkeyBoxPreviewKeyDown" />
+                                     PreviewKeyDown="OnHotkeyBoxPreviewKeyDown"
+                                     PreviewMouseDown="OnHotkeyBoxPreviewMouseDown" />
                         </Grid>
                     </StackPanel>
                 </Border>
