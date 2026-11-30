@@ -96,16 +96,29 @@
                                     <StackPanel>
                                         <Grid Margin="0,0,0,4">
                                             <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{Binding DateDisplay}"
-                                                       Foreground="#94A3B8"
-                                                       FontSize="11" />
+                                            <Border Background="{Binding TypeBadgeBrush}"
+                                                    CornerRadius="4"
+                                                    Padding="5,1"
+                                                    Margin="0,0,6,0">
+                                                <TextBlock Text="{Binding TypeLabel}"
+                                                           Foreground="#FFFFFF"
+                                                           FontSize="10"
+                                                           FontWeight="SemiBold" />
+                                            </Border>
                                             <TextBlock Grid.Column="1"
+                                                       Text="{Binding DateDisplay}"
+                                                       Foreground="#94A3B8"
+                                                       FontSize="11"
+                                                       VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="2"
                                                        Text="{Binding SizeDisplay}"
                                                        Foreground="#64748B"
-                                                       FontSize="11" />
+                                                       FontSize="11"
+                                                       VerticalAlignment="Center" />
                                         </Grid>
                                         <TextBlock Text="{Binding PreviewText}"
                                                    Foreground="#F8FAFC"

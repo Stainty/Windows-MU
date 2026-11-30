@@ -307,8 +307,8 @@ public sealed class AppBootstrapper : IDisposable
             return;
         }
 
-        ClipboardTextReadResult readResult = _clipboardService.TryGetText();
-        if (readResult.Status != ClipboardReadStatus.Success || readResult.Text is null)
+        ClipboardContentReadResult readResult = _clipboardService.TryGetContent();
+        if (readResult.Status != ClipboardReadStatus.Success)
         {
             _trayService.ShowNotification(
                 "Clipboard Vault",
@@ -319,12 +319,25 @@ public sealed class AppBootstrapper : IDisposable
 
         try
         {
-            SaveEntryResult saveResult = _historyService.SaveText(readResult.Text);
-            RefreshViewsIfCreated();
-            string message = saveResult.MovedExistingToTop
-                ? "Запись уже есть в истории — перемещена наверх."
-                : $"Выделение сохранено в историю ({saveResult.Entry.PayloadSizeBytes} Б).";
-            _trayService.ShowNotification("Clipboard Vault", message);
+            SaveEntryResult saveResult;
+            if (readResult.Kind == ClipboardContentKind.FileGroup && readResult.FilePaths is not null)
+            {
+                saveResult = await _historyService.SaveFileGroupAsync(readResult.FilePaths);
+                RefreshViewsIfCreated();
+                string message = saveResult.MovedExistingToTop
+                    ? "Группа файлов уже есть в истории — перемещена наверх."
+                    : $"Сохранено файлов: {saveResult.Entry.Files.Count} ({saveResult.Entry.PayloadSizeBytes} Б).";
+                _trayService.ShowNotification("Clipboard Vault", message);
+            }
+            else if (readResult.Kind == ClipboardContentKind.Text && readResult.Text is not null)
+            {
+                saveResult = _historyService.SaveText(readResult.Text);
+                RefreshViewsIfCreated();
+                string message = saveResult.MovedExistingToTop
+                    ? "Запись уже есть в истории — перемещена наверх."
+                    : $"Выделение сохранено в историю ({saveResult.Entry.PayloadSizeBytes} Б).";
+                _trayService.ShowNotification("Clipboard Vault", message);
+            }
         }
         catch (Exception ex)
         {

@@ -20,4 +20,6 @@ public sealed class ClipboardEntry
     public string ObjectFileName { get; set; } = string.Empty;
 
     public string ContentHash { get; set; } = string.Empty;
+
+    public List<StoredFileItem> Files { get; set; } = new();
 }

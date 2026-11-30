@@ -13,6 +13,20 @@ public sealed record ClipboardTextReadResult(
     string? Text = null,
     string? ErrorMessage = null);
 
+public enum ClipboardContentKind
+{
+    None = 0,
+    Text = 1,
+    FileGroup = 2
+}
+
+public sealed record ClipboardContentReadResult(
+    ClipboardReadStatus Status,
+    ClipboardContentKind Kind = ClipboardContentKind.None,
+    string? Text = null,
+    IReadOnlyList<string>? FilePaths = null,
+    string? ErrorMessage = null);
+
 public sealed record ClipboardWriteResult(
     bool Success,
     string? ErrorMessage = null);
@@ -22,6 +36,8 @@ public sealed record ClipboardWriteResult(
 /// </summary>
 public interface IClipboardService
 {
+    ClipboardContentReadResult TryGetContent();
+
     ClipboardTextReadResult TryGetText();
 
     ClipboardWriteResult TrySetText(string text);

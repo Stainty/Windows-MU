@@ -13,6 +13,18 @@ public interface IVaultRepository
 
     void SaveTextEntry(byte[] vaultKey, VaultManifest updatedManifest, ClipboardEntry newEntry, string text);
 
+    Task<IReadOnlyList<(StoredFileItem Item, string ContentHmac)>> StageAndEncryptFilesAsync(
+        byte[] vaultKey,
+        IReadOnlyList<string> sourceFilePaths,
+        CancellationToken cancellationToken = default);
+
+    void CommitStagedFileGroup(
+        byte[] vaultKey,
+        VaultManifest updatedManifest,
+        IReadOnlyList<StoredFileItem> stagedItems);
+
+    void DiscardStagedFiles(IReadOnlyList<StoredFileItem> stagedItems);
+
     string LoadTextContent(byte[] vaultKey, ClipboardEntry entry);
 
     void CleanupOrphanTempFiles();

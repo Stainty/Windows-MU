@@ -113,6 +113,83 @@ public sealed class HistoryService
         }
     }
 
+    public async Task<SaveEntryResult> SaveFileGroupAsync(
+        IReadOnlyList<string> sourceFilePaths,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureLoaded();
+
+        byte[] vaultKey = _keyManager.GetVaultKeyCopy();
+        IReadOnlyList<(StoredFileItem Item, string ContentHmac)>? staged = null;
+
+        try
+        {
+            staged = await _repository.StageAndEncryptFilesAsync(vaultKey, sourceFilePaths, cancellationToken);
+            var items = staged.Select(s => s.Item).ToList();
+            string groupHash = ComputeFileGroupContentHash(vaultKey, staged);
+
+            ClipboardEntry? existing = _manifest.Entries.FirstOrDefault(e =>
+                e.Type == ClipboardEntryType.FileGroup &&
+                !string.IsNullOrEmpty(e.ContentHash) &&
+                string.Equals(e.ContentHash, groupHash, StringComparison.Ordinal));
+
+            if (existing is not null)
+            {
+                _repository.DiscardStagedFiles(items);
+                DateTimeOffset previousTimestamp = existing.CreatedAtUtc;
+                existing.CreatedAtUtc = DateTimeOffset.UtcNow;
+
+                try
+                {
+                    _repository.SaveManifest(vaultKey, _manifest);
+                }
+                catch
+                {
+                    existing.CreatedAtUtc = previousTimestamp;
+                    throw;
+                }
+
+                return new SaveEntryResult(existing, MovedExistingToTop: true);
+            }
+
+            long totalSize = items.Sum(i => i.SizeBytes);
+            var entry = new ClipboardEntry
+            {
+                Id = Guid.NewGuid(),
+                Type = ClipboardEntryType.FileGroup,
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+                PayloadSizeBytes = totalSize,
+                IsPinned = false,
+                PreviewText = BuildFileGroupPreview(items),
+                ContentHash = groupHash,
+                Files = items
+            };
+
+            var updatedManifest = new VaultManifest
+            {
+                Version = _manifest.Version,
+                Entries = new List<ClipboardEntry>(_manifest.Entries) { entry }
+            };
+
+            _repository.CommitStagedFileGroup(vaultKey, updatedManifest, items);
+            _manifest = updatedManifest;
+            return new SaveEntryResult(entry, MovedExistingToTop: false);
+        }
+        catch
+        {
+            if (staged is not null)
+            {
+                _repository.DiscardStagedFiles(staged.Select(s => s.Item).ToList());
+            }
+
+            throw;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(vaultKey);
+        }
+    }
+
     public ClipboardEntry? GetLatestEntry()
     {
         EnsureLoaded();
@@ -158,6 +235,45 @@ public sealed class HistoryService
             CryptographicOperations.ZeroMemory(hashKey);
             CryptographicOperations.ZeroMemory(textBytes);
         }
+    }
+
+    private static string ComputeFileGroupContentHash(
+        byte[] vaultKey,
+        IReadOnlyList<(StoredFileItem Item, string ContentHmac)> staged)
+    {
+        byte[] hashKey = HKDF.DeriveKey(HashAlgorithmName.SHA256, vaultKey, 32, info: ContentHashHkdfInfo);
+        try
+        {
+            using var hmac = new HMACSHA256(hashKey);
+            foreach (var (item, fileHmac) in staged.OrderBy(s => s.Item.FileName, StringComparer.OrdinalIgnoreCase))
+            {
+                byte[] line = Encoding.UTF8.GetBytes($"{item.FileName}|{item.SizeBytes}|{fileHmac}\n");
+                hmac.TransformBlock(line, 0, line.Length, null, 0);
+            }
+
+            hmac.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+            return Convert.ToBase64String(hmac.Hash ?? Array.Empty<byte>());
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(hashKey);
+        }
+    }
+
+    private static string BuildFileGroupPreview(IReadOnlyList<StoredFileItem> items)
+    {
+        if (items.Count == 1)
+        {
+            return items[0].FileName;
+        }
+
+        string names = string.Join(", ", items.Take(3).Select(i => i.FileName));
+        if (items.Count > 3)
+        {
+            names += $" и ещё {items.Count - 3}";
+        }
+
+        return $"Файлов: {items.Count} ({names})";
     }
 
     private static string BuildPreview(string text)

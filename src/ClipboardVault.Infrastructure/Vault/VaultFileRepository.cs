@@ -116,6 +116,119 @@ public sealed class VaultFileRepository : IVaultRepository
         }
     }
 
+    public async Task<IReadOnlyList<(StoredFileItem Item, string ContentHmac)>> StageAndEncryptFilesAsync(
+        byte[] vaultKey,
+        IReadOnlyList<string> sourceFilePaths,
+        CancellationToken cancellationToken = default)
+    {
+        VaultStoragePaths.EnsureVaultDirectoriesCreated();
+
+        var staged = new List<(StoredFileItem Item, string ContentHmac)>(sourceFilePaths.Count);
+        try
+        {
+            foreach (string sourcePath in sourceFilePaths)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (!File.Exists(sourcePath))
+                {
+                    throw new FileNotFoundException($"Файл недоступен или был удалён: {Path.GetFileName(sourcePath)}");
+                }
+
+                Guid objectId = Guid.NewGuid();
+                string objectFileName = $"{objectId:N}.enc";
+                string objectTempPath = Path.Combine(VaultStoragePaths.ObjectsDirectory, objectFileName + ".tmp");
+
+                long fileSize;
+                string contentHmac;
+
+                await using (var sourceStream = new FileStream(
+                    sourcePath,
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.ReadWrite,
+                    bufferSize: 64 * 1024,
+                    useAsync: true))
+                {
+                    fileSize = sourceStream.Length;
+
+                    await using var destStream = new FileStream(
+                        objectTempPath,
+                        FileMode.Create,
+                        FileAccess.Write,
+                        FileShare.None,
+                        bufferSize: 64 * 1024,
+                        useAsync: true);
+
+                    contentHmac = await _crypto.EncryptFileStreamAsync(
+                        vaultKey,
+                        objectId,
+                        sourceStream,
+                        destStream,
+                        cancellationToken).ConfigureAwait(false);
+
+                    await destStream.FlushAsync(cancellationToken).ConfigureAwait(false);
+                }
+
+                var item = new StoredFileItem
+                {
+                    ObjectId = objectId,
+                    FileName = Path.GetFileName(sourcePath),
+                    SizeBytes = fileSize,
+                    ObjectFileName = objectFileName
+                };
+
+                staged.Add((item, contentHmac));
+            }
+
+            return staged;
+        }
+        catch
+        {
+            DiscardStagedFiles(staged.Select(s => s.Item).ToList());
+            throw;
+        }
+    }
+
+    public void CommitStagedFileGroup(
+        byte[] vaultKey,
+        VaultManifest updatedManifest,
+        IReadOnlyList<StoredFileItem> stagedItems)
+    {
+        var movedPaths = new List<string>(stagedItems.Count);
+        try
+        {
+            foreach (StoredFileItem item in stagedItems)
+            {
+                string objectPath = Path.Combine(VaultStoragePaths.ObjectsDirectory, item.ObjectFileName);
+                string tempPath = objectPath + ".tmp";
+                File.Move(tempPath, objectPath, overwrite: true);
+                movedPaths.Add(objectPath);
+            }
+
+            SaveManifest(vaultKey, updatedManifest);
+        }
+        catch
+        {
+            DiscardStagedFiles(stagedItems);
+            foreach (string moved in movedPaths)
+            {
+                TryDeleteFile(moved);
+            }
+
+            throw;
+        }
+    }
+
+    public void DiscardStagedFiles(IReadOnlyList<StoredFileItem> stagedItems)
+    {
+        foreach (StoredFileItem item in stagedItems)
+        {
+            string tempPath = Path.Combine(VaultStoragePaths.ObjectsDirectory, item.ObjectFileName + ".tmp");
+            TryDeleteFile(tempPath);
+        }
+    }
+
     public string LoadTextContent(byte[] vaultKey, ClipboardEntry entry)
     {
         string objectPath = Path.Combine(VaultStoragePaths.ObjectsDirectory, entry.ObjectFileName);

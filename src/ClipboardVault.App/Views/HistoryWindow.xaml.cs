@@ -1,7 +1,9 @@
 using System.ComponentModel;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using ClipboardVault.Core.History;
 
 namespace ClipboardVault.App.Views;
@@ -93,6 +95,23 @@ public partial class HistoryWindow : Window
 
         try
         {
+            if (item.Entry.Type == ClipboardEntryType.FileGroup)
+            {
+                var sb = new StringBuilder();
+                sb.AppendLine($"Группа файлов ({item.Entry.Files.Count} шт., общий размер: {item.SizeDisplay}):");
+                sb.AppendLine();
+                foreach (StoredFileItem file in item.Entry.Files)
+                {
+                    sb.AppendLine($"• {file.FileName} — {FormatBytes(file.SizeBytes)}");
+                }
+
+                PreviewMetaTextBlock.Text = $"{item.DateDisplay} • {item.SizeDisplay}";
+                PreviewTextBox.Text = sb.ToString();
+                CopySelectedButton.IsEnabled = false;
+                PasteSelectedButton.IsEnabled = _targetWindowHandle != IntPtr.Zero;
+                return;
+            }
+
             string fullText = _loadContentFunc(item.Entry);
             PreviewMetaTextBlock.Text = $"{item.DateDisplay} • {item.SizeDisplay}";
             PreviewTextBox.Text = fullText;
@@ -201,7 +220,12 @@ public partial class HistoryWindow : Window
 
     private sealed class EntryListItem
     {
+        private static readonly Brush TextBadgeBrush = new SolidColorBrush(Color.FromRgb(37, 99, 235));
+        private static readonly Brush FileBadgeBrush = new SolidColorBrush(Color.FromRgb(13, 148, 136));
+
         public ClipboardEntry Entry { get; }
+        public string TypeLabel { get; }
+        public Brush TypeBadgeBrush { get; }
         public string DateDisplay { get; }
         public string SizeDisplay { get; }
         public string PreviewText { get; }
@@ -209,20 +233,31 @@ public partial class HistoryWindow : Window
         public EntryListItem(ClipboardEntry entry)
         {
             Entry = entry;
+            if (entry.Type == ClipboardEntryType.FileGroup)
+            {
+                TypeLabel = entry.Files.Count == 1 ? "Файл" : $"Файлы ({entry.Files.Count})";
+                TypeBadgeBrush = FileBadgeBrush;
+            }
+            else
+            {
+                TypeLabel = "Текст";
+                TypeBadgeBrush = TextBadgeBrush;
+            }
+
             DateDisplay = entry.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss");
             SizeDisplay = FormatBytes(entry.PayloadSizeBytes);
             PreviewText = string.IsNullOrEmpty(entry.PreviewText) ? "(пустая строка)" : entry.PreviewText;
         }
+    }
 
-        private static string FormatBytes(long bytes)
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes < 1024)
         {
-            if (bytes < 1024)
-            {
-                return $"{bytes} Б";
-            }
-
-            double kb = bytes / 1024.0;
-            return kb < 1024 ? $"{kb:F1} КБ" : $"{kb / 1024.0:F2} МБ";
+            return $"{bytes} Б";
         }
+
+        double kb = bytes / 1024.0;
+        return kb < 1024 ? $"{kb:F1} КБ" : $"{kb / 1024.0:F2} МБ";
     }
 }
