@@ -2,6 +2,7 @@ using System.Drawing;
 using System.IO;
 using System.Windows;
 using ClipboardVault.App.Views;
+using ClipboardVault.Core.History;
 using ClipboardVault.Core.Hotkeys;
 using ClipboardVault.Core.Services;
 using ClipboardVault.Core.Vault;
@@ -13,7 +14,7 @@ using ClipboardVault.Infrastructure.Vault;
 namespace ClipboardVault.App.Services;
 
 /// <summary>
-/// Управляет жизненным циклом приложения: single-instance, треем, горячими клавишами и разблокировкой хранилища.
+/// Управляет жизненным циклом приложения: single-instance, треем, горячими клавишами, хранилищем и историей.
 /// </summary>
 public sealed class AppBootstrapper : IDisposable
 {
@@ -25,6 +26,9 @@ public sealed class AppBootstrapper : IDisposable
     private readonly ITrayService _trayService;
     private readonly IHotkeyService _hotkeyService;
     private readonly IVaultKeyManager _vaultKeyManager;
+    private readonly HistoryService _historyService;
+    private readonly IClipboardService _clipboardService;
+    private readonly IForegroundWindowService _foregroundWindowService;
     private MainWindow? _mainWindow;
     private bool _isShuttingDown;
     private bool _isUnlockDialogOpen;
@@ -36,6 +40,11 @@ public sealed class AppBootstrapper : IDisposable
         _trayService = new WindowsTrayService(LoadTrayIcon);
         _hotkeyService = new GlobalHotkeyService();
         _vaultKeyManager = new VaultKeyManager();
+        var crypto = new AeadVaultCrypto();
+        var repository = new VaultFileRepository(crypto);
+        _historyService = new HistoryService(_vaultKeyManager, repository);
+        _clipboardService = new WindowsClipboardService();
+        _foregroundWindowService = new ForegroundWindowService();
     }
 
     public bool Start()
@@ -80,6 +89,8 @@ public sealed class AppBootstrapper : IDisposable
         if (_vaultKeyManager.IsUnlocked)
         {
             _vaultKeyManager.Lock();
+            _historyService.ClearInMemory();
+            _mainWindow?.ClearHistoryView();
             _mainWindow?.Hide();
             UpdateTrayVaultState();
             _trayService.ShowNotification("Clipboard Vault", "Хранилище заблокировано.");
@@ -98,6 +109,7 @@ public sealed class AppBootstrapper : IDisposable
 
         if (_vaultKeyManager.IsUnlocked)
         {
+            EnsureHistoryLoaded();
             UpdateTrayVaultState();
             if (showWindowOnSuccess)
             {
@@ -168,7 +180,6 @@ public sealed class AppBootstrapper : IDisposable
                     break;
                 }
 
-                // Неизвестный или повреждённый формат
                 bool resetCorrupted = AppMessageBox.Confirm(
                     "Повреждённое хранилище",
                     "Не удалось определить режим защиты хранилища.\n\nСбросить хранилище и создать новое?",
@@ -192,9 +203,29 @@ public sealed class AppBootstrapper : IDisposable
             UpdateTrayVaultState();
         }
 
-        if (_vaultKeyManager.IsUnlocked && showWindowOnSuccess)
+        if (_vaultKeyManager.IsUnlocked)
         {
-            ShowMainWindow();
+            EnsureHistoryLoaded();
+            if (showWindowOnSuccess)
+            {
+                ShowMainWindow();
+            }
+        }
+    }
+
+    private void EnsureHistoryLoaded()
+    {
+        try
+        {
+            _historyService.Load();
+        }
+        catch (Exception ex)
+        {
+            AppMessageBox.Show(
+                "Ошибка чтения истории",
+                $"Не удалось загрузить индекс истории: {ex.Message}",
+                AppMessageKind.Error,
+                _mainWindow);
         }
     }
 
@@ -228,6 +259,10 @@ public sealed class AppBootstrapper : IDisposable
 
     private void OnHotkeyPressed(object? sender, HotkeyAction action)
     {
+        IntPtr targetWindow = action == HotkeyAction.PasteLatest
+            ? _foregroundWindowService.GetCurrentForegroundWindow()
+            : IntPtr.Zero;
+
         _application.Dispatcher.BeginInvoke(() =>
         {
             if (!_vaultKeyManager.IsUnlocked)
@@ -235,6 +270,10 @@ public sealed class AppBootstrapper : IDisposable
                 OpenOrUnlock(showWindowOnSuccess: action == HotkeyAction.OpenHistory);
                 if (!_vaultKeyManager.IsUnlocked)
                 {
+                    _trayService.ShowNotification(
+                        "Clipboard Vault",
+                        "Хранилище заблокировано.",
+                        isError: true);
                     return;
                 }
             }
@@ -242,18 +281,102 @@ public sealed class AppBootstrapper : IDisposable
             switch (action)
             {
                 case HotkeyAction.SaveClipboard:
-                    _trayService.ShowNotification(
-                        "Clipboard Vault",
-                        "Нажато Alt+C (сохранение в историю будет добавлено на этапе 3).");
+                    HandleSaveClipboard();
                     break;
                 case HotkeyAction.PasteLatest:
-                    _trayService.ShowNotification(
-                        "Clipboard Vault",
-                        "Нажато Alt+V (вставка из истории будет добавлена на этапе 3).");
+                    HandlePasteLatest(targetWindow);
                     break;
                 case HotkeyAction.OpenHistory:
                     ShowMainWindow();
                     break;
+            }
+        });
+    }
+
+    private void HandleSaveClipboard()
+    {
+        ClipboardTextReadResult readResult = _clipboardService.TryGetText();
+        if (readResult.Status != ClipboardReadStatus.Success || readResult.Text is null)
+        {
+            _trayService.ShowNotification(
+                "Clipboard Vault",
+                readResult.ErrorMessage ?? "Не удалось прочитать буфер обмена.",
+                isError: true);
+            return;
+        }
+
+        try
+        {
+            ClipboardEntry entry = _historyService.SaveText(readResult.Text);
+            RefreshMainWindowIfCreated();
+            _trayService.ShowNotification(
+                "Clipboard Vault",
+                $"Текст сохранён в историю ({entry.PayloadSizeBytes} Б).");
+        }
+        catch (Exception ex)
+        {
+            _trayService.ShowNotification(
+                "Ошибка сохранения",
+                $"Не удалось сохранить запись: {ex.Message}",
+                isError: true);
+        }
+    }
+
+    private void HandlePasteLatest(IntPtr targetWindow)
+    {
+        ClipboardEntry? latest = _historyService.GetLatestEntry();
+        if (latest is null)
+        {
+            _trayService.ShowNotification(
+                "Clipboard Vault",
+                "История пуста — нечего вставлять.",
+                isError: true);
+            return;
+        }
+
+        if (latest.Type != ClipboardEntryType.Text)
+        {
+            _trayService.ShowNotification(
+                "Clipboard Vault",
+                "Вставка файлов будет добавлена на этапе 5.",
+                isError: true);
+            return;
+        }
+
+        string text;
+        try
+        {
+            text = _historyService.LoadTextContent(latest);
+        }
+        catch (Exception ex)
+        {
+            _trayService.ShowNotification(
+                "Ошибка расшифровки",
+                $"Не удалось расшифровать запись: {ex.Message}",
+                isError: true);
+            return;
+        }
+
+        ClipboardWriteResult writeResult = _clipboardService.TrySetText(text);
+        if (!writeResult.Success)
+        {
+            _trayService.ShowNotification(
+                "Clipboard Vault",
+                writeResult.ErrorMessage ?? "Не удалось поместить текст в буфер обмена.",
+                isError: true);
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            bool pasted = _foregroundWindowService.RestoreFocusAndPaste(targetWindow);
+            if (!pasted)
+            {
+                _application.Dispatcher.BeginInvoke(() =>
+                    _trayService.ShowNotification(
+                        "Clipboard Vault",
+                        "Не удалось отправить вставку в активное окно.",
+                        isError: true));
             }
         });
     }
@@ -268,13 +391,26 @@ public sealed class AppBootstrapper : IDisposable
         if (_mainWindow is null)
         {
             _mainWindow = new MainWindow();
+            _mainWindow.ConfigureHandlers(
+                entry => _historyService.LoadTextContent(entry),
+                text =>
+                {
+                    ClipboardWriteResult res = _clipboardService.TrySetText(text);
+                    if (!res.Success)
+                    {
+                        AppMessageBox.Show(
+                            "Буфер обмена",
+                            res.ErrorMessage ?? "Не удалось скопировать текст.",
+                            AppMessageKind.Error,
+                            _mainWindow);
+                    }
+
+                    return res.Success;
+                });
             _application.MainWindow = _mainWindow;
         }
 
-        _mainWindow.UpdateVaultStatus(
-            _vaultKeyManager.IsUnlocked,
-            _vaultKeyManager.ProtectionMode,
-            VaultStoragePaths.VaultDirectory);
+        RefreshMainWindowIfCreated();
 
         if (!_mainWindow.IsVisible)
         {
@@ -287,6 +423,18 @@ public sealed class AppBootstrapper : IDisposable
         }
 
         _mainWindow.Activate();
+    }
+
+    private void RefreshMainWindowIfCreated()
+    {
+        if (_mainWindow is null)
+        {
+            return;
+        }
+
+        IReadOnlyList<ClipboardEntry> entries = _historyService.Entries;
+        _mainWindow.UpdateVaultStatus(_vaultKeyManager.IsUnlocked, _vaultKeyManager.ProtectionMode, entries.Count);
+        _mainWindow.SetEntries(entries);
     }
 
     public void Shutdown()
@@ -312,6 +460,7 @@ public sealed class AppBootstrapper : IDisposable
     {
         _hotkeyService.Dispose();
         _trayService.Dispose();
+        _historyService.ClearInMemory();
         _vaultKeyManager.Dispose();
         _singleInstanceService.Dispose();
     }

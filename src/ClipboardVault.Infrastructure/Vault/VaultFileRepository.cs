@@ -1,0 +1,156 @@
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using ClipboardVault.Core.History;
+using ClipboardVault.Core.Vault;
+
+namespace ClipboardVault.Infrastructure.Vault;
+
+/// <summary>
+/// Атомарное файловое хранилище зашифрованного манифеста и объектов записей.
+/// </summary>
+public sealed class VaultFileRepository : IVaultRepository
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = false
+    };
+
+    private readonly IVaultCrypto _crypto;
+
+    public VaultFileRepository(IVaultCrypto crypto)
+    {
+        _crypto = crypto;
+    }
+
+    public VaultManifest LoadManifest(byte[] vaultKey)
+    {
+        if (!File.Exists(VaultStoragePaths.ManifestPath))
+        {
+            return new VaultManifest();
+        }
+
+        byte[] encrypted = File.ReadAllBytes(VaultStoragePaths.ManifestPath);
+        byte[] plaintext = _crypto.DecryptManifest(vaultKey, encrypted);
+        try
+        {
+            return JsonSerializer.Deserialize<VaultManifest>(plaintext, JsonOptions)
+                ?? throw new InvalidDataException("Манифест хранилища пуст или повреждён.");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+        }
+    }
+
+    public void SaveTextEntry(byte[] vaultKey, VaultManifest updatedManifest, ClipboardEntry newEntry, string text)
+    {
+        VaultStoragePaths.EnsureVaultDirectoriesCreated();
+
+        string objectPath = Path.Combine(VaultStoragePaths.ObjectsDirectory, newEntry.ObjectFileName);
+        string objectTempPath = objectPath + ".tmp";
+        string manifestTempPath = VaultStoragePaths.ManifestPath + ".tmp";
+
+        byte[] plaintext = Encoding.UTF8.GetBytes(text);
+        byte[] encryptedObject;
+        try
+        {
+            encryptedObject = _crypto.EncryptObject(vaultKey, newEntry.Id, plaintext);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+        }
+
+        byte[] manifestJson = JsonSerializer.SerializeToUtf8Bytes(updatedManifest, JsonOptions);
+        byte[] encryptedManifest;
+        try
+        {
+            encryptedManifest = _crypto.EncryptManifest(vaultKey, manifestJson);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(manifestJson);
+        }
+
+        try
+        {
+            WriteFileAtomically(objectTempPath, objectPath, encryptedObject);
+            WriteFileAtomically(manifestTempPath, VaultStoragePaths.ManifestPath, encryptedManifest);
+        }
+        catch
+        {
+            TryDeleteFile(objectTempPath);
+            TryDeleteFile(manifestTempPath);
+            TryDeleteFile(objectPath);
+            throw;
+        }
+    }
+
+    public string LoadTextContent(byte[] vaultKey, ClipboardEntry entry)
+    {
+        string objectPath = Path.Combine(VaultStoragePaths.ObjectsDirectory, entry.ObjectFileName);
+        if (!File.Exists(objectPath))
+        {
+            throw new FileNotFoundException("Зашифрованный файл записи не найден.", entry.ObjectFileName);
+        }
+
+        byte[] encrypted = File.ReadAllBytes(objectPath);
+        byte[] plaintext = _crypto.DecryptObject(vaultKey, entry.Id, encrypted);
+        try
+        {
+            return Encoding.UTF8.GetString(plaintext);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+        }
+    }
+
+    public void CleanupOrphanTempFiles()
+    {
+        if (Directory.Exists(VaultStoragePaths.VaultDirectory))
+        {
+            foreach (string tmp in Directory.EnumerateFiles(VaultStoragePaths.VaultDirectory, "*.tmp"))
+            {
+                TryDeleteFile(tmp);
+            }
+        }
+
+        if (Directory.Exists(VaultStoragePaths.ObjectsDirectory))
+        {
+            foreach (string tmp in Directory.EnumerateFiles(VaultStoragePaths.ObjectsDirectory, "*.tmp"))
+            {
+                TryDeleteFile(tmp);
+            }
+        }
+    }
+
+    private static void WriteFileAtomically(string tempPath, string targetPath, byte[] data)
+    {
+        using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            fs.Write(data, 0, data.Length);
+            fs.Flush(flushToDisk: true);
+        }
+
+        File.Move(tempPath, targetPath, overwrite: true);
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+            // Очистка временных файлов в режиме best-effort.
+        }
+    }
+}

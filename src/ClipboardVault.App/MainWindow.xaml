@@ -5,10 +5,10 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
         Title="Clipboard Vault"
-        Height="400"
-        Width="600"
-        MinHeight="320"
-        MinWidth="480"
+        Height="560"
+        Width="860"
+        MinHeight="420"
+        MinWidth="640"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource ThemeWindowBackgroundBrush}"
         Icon="pack://application:,,,/Assets/app.ico">
@@ -43,7 +43,7 @@
                        VerticalAlignment="Center" />
 
                 <TextBlock Grid.Column="1"
-                           Text="Clipboard Vault"
+                           Text="Clipboard Vault — История"
                            Foreground="{DynamicResource ThemeTextPrimaryBrush}"
                            FontSize="12"
                            FontWeight="SemiBold"
@@ -68,51 +68,160 @@
 
             <!-- Рабочая область -->
             <Grid Grid.Row="1" Margin="18,8,18,18">
-                <Border Style="{StaticResource CardStyle}" VerticalAlignment="Center">
-                    <StackPanel>
-                        <TextBlock Text="Clipboard Vault"
-                                   Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                                   FontSize="20"
-                                   FontWeight="SemiBold" />
-                        <TextBlock Text="Приложение работает в системном трее. Закрытие этого окна скрывает его без завершения процесса."
-                                   Foreground="{DynamicResource ThemeTextSecondaryBrush}"
-                                   FontSize="13"
-                                   TextWrapping="Wrap"
-                                   Margin="0,8,0,14" />
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
 
-                        <Border Background="{DynamicResource ThemeInnerPanelBackgroundBrush}"
-                                BorderBrush="{DynamicResource ThemeInnerPanelBorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                Padding="14,12">
-                            <StackPanel>
-                                <TextBlock Text="Активные горячие клавиши"
-                                           Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                                           FontSize="13"
-                                           FontWeight="SemiBold"
-                                           Margin="0,0,0,8" />
-                                <TextBlock Text="• Alt+C — сохранить буфер обмена (пока уведомление)"
-                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"
-                                           FontSize="12.5"
-                                           Margin="0,0,0,4" />
-                                <TextBlock Text="• Alt+V — вставить последнюю запись (пока уведомление)"
-                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"
-                                           FontSize="12.5"
-                                           Margin="0,0,0,4" />
-                                <TextBlock Text="• Win+Alt+V — открыть это окно"
-                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"
-                                           FontSize="12.5"
-                                           Margin="0,0,0,10" />
-                                <TextBlock x:Name="VaultStatusTextBlock"
-                                           Text="Состояние хранилища: не инициализировано"
-                                           Foreground="#60A5FA"
-                                           FontSize="12.5"
-                                           FontWeight="SemiBold"
-                                           TextWrapping="Wrap" />
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
+                <!-- Верхняя панель статуса -->
+                <Border Grid.Row="0" Style="{StaticResource CardStyle}" Margin="0,0,0,12" Padding="14,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock x:Name="VaultStatusTextBlock"
+                                   Text="Хранилище: не инициализировано"
+                                   Foreground="#60A5FA"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center" />
+
+                        <TextBlock Grid.Column="1"
+                                   Text="Alt+C — сохранить   •   Alt+V — вставить последнюю   •   Win+Alt+V — история"
+                                   Foreground="{DynamicResource ThemeTextMutedBrush}"
+                                   FontSize="12"
+                                   VerticalAlignment="Center" />
+                    </Grid>
                 </Border>
+
+                <!-- Список и предпросмотр -->
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="320" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Список записей -->
+                    <Border Grid.Column="0" Style="{StaticResource CardStyle}" Padding="12">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Text="Сохранённые записи"
+                                       Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                       FontSize="14"
+                                       FontWeight="SemiBold"
+                                       Margin="0,0,0,10" />
+
+                            <ListBox x:Name="EntriesListBox"
+                                     Grid.Row="1"
+                                     Style="{StaticResource DarkListBoxStyle}"
+                                     ItemContainerStyle="{StaticResource DarkListBoxItemStyle}"
+                                     SelectionChanged="OnEntrySelectionChanged">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel>
+                                            <Grid Margin="0,0,0,4">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding DateDisplay}"
+                                                           Foreground="#94A3B8"
+                                                           FontSize="11" />
+                                                <TextBlock Grid.Column="1"
+                                                           Text="{Binding SizeDisplay}"
+                                                           Foreground="#64748B"
+                                                           FontSize="11" />
+                                            </Grid>
+                                            <TextBlock Text="{Binding PreviewText}"
+                                                       Foreground="#F8FAFC"
+                                                       FontSize="12.5"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       MaxHeight="36"
+                                                       TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <TextBlock x:Name="EmptyListTextBlock"
+                                       Grid.Row="1"
+                                       Text="История пуста.&#x0a;Скопируйте текст (Ctrl+C) и нажмите Alt+C."
+                                       Foreground="{DynamicResource ThemeTextMutedBrush}"
+                                       FontSize="12.5"
+                                       TextAlignment="Center"
+                                       TextWrapping="Wrap"
+                                       VerticalAlignment="Center"
+                                       HorizontalAlignment="Center"
+                                       Margin="16" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Предварительный просмотр -->
+                    <Border Grid.Column="2" Style="{StaticResource CardStyle}" Padding="14">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <Grid Grid.Row="0" Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Предварительный просмотр"
+                                           Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                           FontSize="14"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center" />
+                                <TextBlock x:Name="PreviewMetaTextBlock"
+                                           Grid.Column="1"
+                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                           FontSize="12"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Border Grid.Row="1"
+                                    Background="{DynamicResource ThemeInnerPanelBackgroundBrush}"
+                                    BorderBrush="{DynamicResource ThemeInnerPanelBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="12">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <TextBox x:Name="PreviewTextBox"
+                                             IsReadOnly="True"
+                                             AcceptsReturn="True"
+                                             TextWrapping="Wrap"
+                                             BorderThickness="0"
+                                             Background="Transparent"
+                                             Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                             FontFamily="Consolas, Segoe UI"
+                                             FontSize="13"
+                                             Text="Выберите запись слева для просмотра содержимого." />
+                                </ScrollViewer>
+                            </Border>
+
+                            <StackPanel Grid.Row="2"
+                                        Orientation="Horizontal"
+                                        HorizontalAlignment="Right"
+                                        Margin="0,12,0,0">
+                                <Button x:Name="CopySelectedButton"
+                                        Style="{StaticResource PrimaryButtonStyle}"
+                                        Content="Копировать в буфер"
+                                        IsEnabled="False"
+                                        Click="OnCopySelectedClick" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
             </Grid>
         </Grid>
     </Border>
