@@ -270,6 +270,33 @@ public sealed class VaultKeyManager : IVaultKeyManager
             return verifyResult;
         }
 
+        return WrapActiveVaultKeyWithPassword(newPassword);
+    }
+
+    public VaultUnlockResult EnablePasswordProtection(string newPassword)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (!IsUnlocked)
+        {
+            return new VaultUnlockResult(VaultUnlockStatus.CorruptedVault, "Хранилище заблокировано.");
+        }
+
+        if (ProtectionMode != VaultProtectionMode.DpapiCurrentUser)
+        {
+            return new VaultUnlockResult(VaultUnlockStatus.CorruptedVault, "Парольная защита уже включена.");
+        }
+
+        if (string.IsNullOrEmpty(newPassword) || newPassword.Length < 4)
+        {
+            return new VaultUnlockResult(VaultUnlockStatus.InvalidPassword, "Пароль должен содержать не менее 4 символов.");
+        }
+
+        return WrapActiveVaultKeyWithPassword(newPassword);
+    }
+
+    private VaultUnlockResult WrapActiveVaultKeyWithPassword(string password)
+    {
         byte[] vaultKey = GetVaultKeyCopy();
         byte[] salt = RandomNumberGenerator.GetBytes(SaltSizeBytes);
         byte[] nonce = RandomNumberGenerator.GetBytes(NonceSizeBytes);
@@ -286,7 +313,7 @@ public sealed class VaultKeyManager : IVaultKeyManager
         byte[]? wrappingKey = null;
         try
         {
-            wrappingKey = DeriveWrappingKey(newPassword, salt, kdfParams);
+            wrappingKey = DeriveWrappingKey(password, salt, kdfParams);
             using var aesGcm = new AesGcm(wrappingKey, TagSizeBytes);
             aesGcm.Encrypt(nonce, vaultKey, ciphertext, tag, KeyWrapAad);
 

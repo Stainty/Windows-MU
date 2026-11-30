@@ -289,7 +289,12 @@ public sealed class AppBootstrapper : IDisposable
             usage,
             _vaultKeyManager,
             _autostartService,
-            ApplyUpdatedSettings);
+            ApplyUpdatedSettings,
+            () =>
+            {
+                UpdateTrayVaultState();
+                RefreshMainWindowOnly();
+            });
 
         if (_mainWindow is { IsVisible: true })
         {

@@ -14,6 +14,7 @@ public partial class SettingsWindow : Window
     private readonly IVaultKeyManager _vaultKeyManager;
     private readonly IAutostartService _autostartService;
     private readonly Func<AppSettings, IReadOnlyList<HotkeyRegistrationResult>> _applySettingsFunc;
+    private readonly Action? _onProtectionModeChanged;
 
     private HotkeyGesture _saveGesture;
     private HotkeyGesture _pasteGesture;
@@ -25,11 +26,13 @@ public partial class SettingsWindow : Window
         StorageUsageInfo usage,
         IVaultKeyManager vaultKeyManager,
         IAutostartService autostartService,
-        Func<AppSettings, IReadOnlyList<HotkeyRegistrationResult>> applySettingsFunc)
+        Func<AppSettings, IReadOnlyList<HotkeyRegistrationResult>> applySettingsFunc,
+        Action? onProtectionModeChanged = null)
     {
         _vaultKeyManager = vaultKeyManager;
         _autostartService = autostartService;
         _applySettingsFunc = applySettingsFunc;
+        _onProtectionModeChanged = onProtectionModeChanged;
 
         InitializeComponent();
 
@@ -64,10 +67,24 @@ public partial class SettingsWindow : Window
                 break;
         }
 
-        if (_vaultKeyManager.ProtectionMode == VaultProtectionMode.Password && _vaultKeyManager.IsUnlocked)
+        if (_vaultKeyManager.IsUnlocked)
         {
             ChangePasswordCard.Visibility = Visibility.Visible;
+            RefreshPasswordSectionUi();
         }
+    }
+
+    private void RefreshPasswordSectionUi()
+    {
+        bool isPasswordMode = _vaultKeyManager.ProtectionMode == VaultProtectionMode.Password;
+        OldPasswordRow.Visibility = isPasswordMode ? Visibility.Visible : Visibility.Collapsed;
+        PasswordSectionTitleTextBlock.Text = isPasswordMode
+            ? "Смена пароля хранилища"
+            : "Установить пароль хранилища";
+        PasswordSectionHintTextBlock.Text = isPasswordMode
+            ? "При смене пароля текущие записи сохраняются без перешифрования."
+            : "Сейчас хранилище защищено через Windows DPAPI. Вы можете включить защиту паролем без потери данных.";
+        ChangePasswordButton.Content = isPasswordMode ? "Сменить пароль" : "Установить пароль";
     }
 
     private void OnHotkeyBoxPreviewKeyDown(object sender, KeyEventArgs e)
@@ -199,11 +216,12 @@ public partial class SettingsWindow : Window
     {
         HideError();
 
+        bool isPasswordMode = _vaultKeyManager.ProtectionMode == VaultProtectionMode.Password;
         string oldPassword = OldPasswordBox.Password;
         string newPassword = NewPasswordBox.Password;
         string confirm = ConfirmNewPasswordBox.Password;
 
-        if (string.IsNullOrEmpty(oldPassword))
+        if (isPasswordMode && string.IsNullOrEmpty(oldPassword))
         {
             ShowError("Введите текущий пароль.");
             return;
@@ -227,24 +245,33 @@ public partial class SettingsWindow : Window
 
         try
         {
-            VaultUnlockResult result = await Task.Run(() => _vaultKeyManager.ChangePassword(oldPassword, newPassword));
+            VaultUnlockResult result = await Task.Run(() => isPasswordMode
+                ? _vaultKeyManager.ChangePassword(oldPassword, newPassword)
+                : _vaultKeyManager.EnablePasswordProtection(newPassword));
+
             if (result.Status == VaultUnlockStatus.Success)
             {
                 OldPasswordBox.Password = string.Empty;
                 NewPasswordBox.Password = string.Empty;
                 ConfirmNewPasswordBox.Password = string.Empty;
-                AppMessageBox.Show("Пароль изменён", "Пароль хранилища успешно обновлён.", AppMessageKind.Info, this);
+                RefreshPasswordSectionUi();
+                _onProtectionModeChanged?.Invoke();
+
+                string message = isPasswordMode
+                    ? "Пароль хранилища успешно обновлён."
+                    : "Защита паролем включена. При следующем запуске потребуется ввод пароля.";
+                AppMessageBox.Show("Пароль сохранён", message, AppMessageKind.Info, this);
             }
             else
             {
-                ShowError(result.ErrorMessage ?? "Не удалось сменить пароль.");
+                ShowError(result.ErrorMessage ?? "Не удалось обновить пароль.");
             }
         }
         finally
         {
             ChangePasswordButton.IsEnabled = true;
             SaveButton.IsEnabled = true;
-            ChangePasswordButton.Content = "Сменить пароль";
+            RefreshPasswordSectionUi();
         }
     }
 

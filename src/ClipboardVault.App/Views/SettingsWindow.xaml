@@ -192,19 +192,26 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Смена пароля (только для парольного режима) -->
+                <!-- Защита паролем (установка в DPAPI-режиме или смена в парольном режиме) -->
                 <Border x:Name="ChangePasswordCard"
                         Style="{StaticResource CardStyle}"
                         Margin="0,0,0,12"
                         Visibility="Collapsed">
                     <StackPanel>
-                        <TextBlock Text="Смена пароля хранилища"
+                        <TextBlock x:Name="PasswordSectionTitleTextBlock"
+                                   Text="Смена пароля хранилища"
                                    Foreground="{DynamicResource ThemeTextPrimaryBrush}"
                                    FontSize="15"
                                    FontWeight="SemiBold"
+                                   Margin="0,0,0,4" />
+                        <TextBlock x:Name="PasswordSectionHintTextBlock"
+                                   Text="При смене пароля текущие записи сохраняются без перешифрования."
+                                   Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                   FontSize="12"
+                                   TextWrapping="Wrap"
                                    Margin="0,0,0,10" />
 
-                        <Grid Margin="0,0,0,8">
+                        <Grid x:Name="OldPasswordRow" Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="170" />
                                 <ColumnDefinition Width="*" />

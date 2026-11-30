@@ -19,6 +19,8 @@ public interface IVaultKeyManager : IDisposable
 
     VaultUnlockResult ChangePassword(string oldPassword, string newPassword);
 
+    VaultUnlockResult EnablePasswordProtection(string newPassword);
+
     void Lock();
 
     void ResetVault();
