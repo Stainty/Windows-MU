@@ -106,6 +106,7 @@ public sealed class HistoryService
         {
             _repository.CleanupOrphanTempFiles();
             _manifest = _repository.LoadManifest(vaultKey);
+            _repository.CleanupUnreferencedObjects(_manifest);
             _isLoaded = true;
         }
         finally

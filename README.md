@@ -39,6 +39,11 @@
 # Восстановление зависимостей и сборка решения
 dotnet build ClipboardVault.sln -c Debug
 
-# Запуск приложения
+# Запуск приложения (Debug)
 dotnet run --project src/ClipboardVault.App/ClipboardVault.App.csproj
+
+# Release-публикация (framework-dependent, ReadyToRun, в папку publish/ClipboardVault)
+dotnet publish src/ClipboardVault.App/ClipboardVault.App.csproj -c Release -r win-x64 --self-contained false -p:PublishReadyToRun=true -p:PublishSingleFile=false -o publish/ClipboardVault
 ```
+
+Подробная инструкция для конечного пользователя находится в [USER_GUIDE.md](USER_GUIDE.md).

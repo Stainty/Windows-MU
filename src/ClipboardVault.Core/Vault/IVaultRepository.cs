@@ -37,5 +37,7 @@ public interface IVaultRepository
 
     void DeleteAllObjectFiles();
 
+    void CleanupUnreferencedObjects(VaultManifest manifest);
+
     void CleanupOrphanTempFiles();
 }

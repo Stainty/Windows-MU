@@ -356,6 +356,42 @@ public sealed class VaultFileRepository : IVaultRepository
         }
     }
 
+    public void CleanupUnreferencedObjects(VaultManifest manifest)
+    {
+        if (!Directory.Exists(VaultStoragePaths.ObjectsDirectory))
+        {
+            return;
+        }
+
+        var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (ClipboardEntry entry in manifest.Entries)
+        {
+            if (entry.Type == ClipboardEntryType.FileGroup)
+            {
+                foreach (StoredFileItem file in entry.Files)
+                {
+                    if (!string.IsNullOrWhiteSpace(file.ObjectFileName))
+                    {
+                        referenced.Add(file.ObjectFileName);
+                    }
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(entry.ObjectFileName))
+            {
+                referenced.Add(entry.ObjectFileName);
+            }
+        }
+
+        foreach (string filePath in Directory.EnumerateFiles(VaultStoragePaths.ObjectsDirectory, "*.enc"))
+        {
+            string fileName = Path.GetFileName(filePath);
+            if (!referenced.Contains(fileName))
+            {
+                TryDeleteFile(filePath);
+            }
+        }
+    }
+
     public void CleanupOrphanTempFiles()
     {
         if (Directory.Exists(VaultStoragePaths.VaultDirectory))
