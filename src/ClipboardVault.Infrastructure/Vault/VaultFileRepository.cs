@@ -45,6 +45,33 @@ public sealed class VaultFileRepository : IVaultRepository
         }
     }
 
+    public void SaveManifest(byte[] vaultKey, VaultManifest updatedManifest)
+    {
+        VaultStoragePaths.EnsureVaultDirectoriesCreated();
+
+        string manifestTempPath = VaultStoragePaths.ManifestPath + ".tmp";
+        byte[] manifestJson = JsonSerializer.SerializeToUtf8Bytes(updatedManifest, JsonOptions);
+        byte[] encryptedManifest;
+        try
+        {
+            encryptedManifest = _crypto.EncryptManifest(vaultKey, manifestJson);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(manifestJson);
+        }
+
+        try
+        {
+            WriteFileAtomically(manifestTempPath, VaultStoragePaths.ManifestPath, encryptedManifest);
+        }
+        catch
+        {
+            TryDeleteFile(manifestTempPath);
+            throw;
+        }
+    }
+
     public void SaveTextEntry(byte[] vaultKey, VaultManifest updatedManifest, ClipboardEntry newEntry, string text)
     {
         VaultStoragePaths.EnsureVaultDirectoriesCreated();
@@ -106,6 +133,33 @@ public sealed class VaultFileRepository : IVaultRepository
         finally
         {
             CryptographicOperations.ZeroMemory(plaintext);
+        }
+    }
+
+    public void SaveManifest(byte[] vaultKey, VaultManifest updatedManifest)
+    {
+        VaultStoragePaths.EnsureVaultDirectoriesCreated();
+
+        string manifestTempPath = VaultStoragePaths.ManifestPath + ".tmp";
+        byte[] manifestJson = JsonSerializer.SerializeToUtf8Bytes(updatedManifest, JsonOptions);
+        byte[] encryptedManifest;
+        try
+        {
+            encryptedManifest = _crypto.EncryptManifest(vaultKey, manifestJson);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(manifestJson);
+        }
+
+        try
+        {
+            WriteFileAtomically(manifestTempPath, VaultStoragePaths.ManifestPath, encryptedManifest);
+        }
+        catch
+        {
+            TryDeleteFile(manifestTempPath);
+            throw;
         }
     }
 

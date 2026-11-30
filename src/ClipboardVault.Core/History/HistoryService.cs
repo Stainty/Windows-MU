@@ -4,12 +4,15 @@ using ClipboardVault.Core.Vault;
 
 namespace ClipboardVault.Core.History;
 
+public sealed record SaveEntryResult(ClipboardEntry Entry, bool MovedExistingToTop);
+
 /// <summary>
-/// Бизнес-логика истории буфера обмена (создание, загрузка и чтение записей).
+/// Бизнес-логика истории буфера обмена (создание, загрузка, дедупликация и чтение записей).
 /// </summary>
 public sealed class HistoryService
 {
     private const int MaxPreviewLength = 140;
+    private static readonly byte[] ContentHashHkdfInfo = Encoding.UTF8.GetBytes("ClipboardVault.ContentHashKey.v1");
 
     private readonly IVaultKeyManager _keyManager;
     private readonly IVaultRepository _repository;
@@ -48,13 +51,37 @@ public sealed class HistoryService
         _isLoaded = false;
     }
 
-    public ClipboardEntry SaveText(string text)
+    public SaveEntryResult SaveText(string text)
     {
         EnsureLoaded();
 
         byte[] vaultKey = _keyManager.GetVaultKeyCopy();
         try
         {
+            string contentHash = ComputeTextContentHash(vaultKey, text);
+            ClipboardEntry? existing = _manifest.Entries.FirstOrDefault(e =>
+                e.Type == ClipboardEntryType.Text &&
+                !string.IsNullOrEmpty(e.ContentHash) &&
+                string.Equals(e.ContentHash, contentHash, StringComparison.Ordinal));
+
+            if (existing is not null)
+            {
+                DateTimeOffset previousTimestamp = existing.CreatedAtUtc;
+                existing.CreatedAtUtc = DateTimeOffset.UtcNow;
+
+                try
+                {
+                    _repository.SaveManifest(vaultKey, _manifest);
+                }
+                catch
+                {
+                    existing.CreatedAtUtc = previousTimestamp;
+                    throw;
+                }
+
+                return new SaveEntryResult(existing, MovedExistingToTop: true);
+            }
+
             Guid id = Guid.NewGuid();
             long utf8Size = Encoding.UTF8.GetByteCount(text);
 
@@ -66,7 +93,8 @@ public sealed class HistoryService
                 PayloadSizeBytes = utf8Size,
                 IsPinned = false,
                 PreviewText = BuildPreview(text),
-                ObjectFileName = $"{id:N}.enc"
+                ObjectFileName = $"{id:N}.enc",
+                ContentHash = contentHash
             };
 
             var updatedManifest = new VaultManifest
@@ -77,7 +105,7 @@ public sealed class HistoryService
 
             _repository.SaveTextEntry(vaultKey, updatedManifest, entry, text);
             _manifest = updatedManifest;
-            return entry;
+            return new SaveEntryResult(entry, MovedExistingToTop: false);
         }
         finally
         {
@@ -113,6 +141,22 @@ public sealed class HistoryService
         if (!_isLoaded)
         {
             Load();
+        }
+    }
+
+    private static string ComputeTextContentHash(byte[] vaultKey, string text)
+    {
+        byte[] hashKey = HKDF.DeriveKey(HashAlgorithmName.SHA256, vaultKey, 32, info: ContentHashHkdfInfo);
+        byte[] textBytes = Encoding.UTF8.GetBytes(text);
+        try
+        {
+            byte[] mac = HMACSHA256.HashData(hashKey, textBytes);
+            return Convert.ToBase64String(mac);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(hashKey);
+            CryptographicOperations.ZeroMemory(textBytes);
         }
     }
 

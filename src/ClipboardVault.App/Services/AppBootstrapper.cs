@@ -319,11 +319,12 @@ public sealed class AppBootstrapper : IDisposable
 
         try
         {
-            ClipboardEntry entry = _historyService.SaveText(readResult.Text);
+            SaveEntryResult saveResult = _historyService.SaveText(readResult.Text);
             RefreshViewsIfCreated();
-            _trayService.ShowNotification(
-                "Clipboard Vault",
-                $"Выделение сохранено в историю ({entry.PayloadSizeBytes} Б).");
+            string message = saveResult.MovedExistingToTop
+                ? "Запись уже есть в истории — перемещена наверх."
+                : $"Выделение сохранено в историю ({saveResult.Entry.PayloadSizeBytes} Б).";
+            _trayService.ShowNotification("Clipboard Vault", message);
         }
         catch (Exception ex)
         {

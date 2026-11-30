@@ -18,4 +18,6 @@ public sealed class ClipboardEntry
     public string PreviewText { get; set; } = string.Empty;
 
     public string ObjectFileName { get; set; } = string.Empty;
+
+    public string ContentHash { get; set; } = string.Empty;
 }
