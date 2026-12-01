@@ -268,7 +268,8 @@
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock Text="Система и анимация" Style="{StaticResource SectionTitleStyle}"/>
-                        <CheckBox x:Name="ChkAutoStart" Content="Запускать FastFolders при входе в Windows" Click="ChkAutoStart_Click" Margin="0,0,0,12"/>
+                        <CheckBox x:Name="ChkAutoStart" Content="Запускать FastFolders при входе в Windows" Click="ChkAutoStart_Click" Margin="0,0,0,8"/>
+                        <CheckBox x:Name="ChkTaskScheduler" Content="Запускать через Планировщик задач Windows (вместо реестра)" Click="ChkTaskScheduler_Click" Margin="20,0,0,12"/>
                         <DockPanel>
                             <TextBlock Text="Появление панели при наведении:" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" Margin="0,0,12,0"/>
                             <ComboBox x:Name="CmbHoverAnimation" SelectionChanged="CmbHoverAnimation_SelectionChanged" HorizontalAlignment="Right" MinWidth="220">

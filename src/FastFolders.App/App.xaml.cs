@@ -119,7 +119,7 @@ namespace FastFolders.App
 
             // 4. Register Shell Context Menu & ShellNew in Registry, and sync AutoStart
             ShellRegistryManager.RegisterShellIntegration();
-            ConfigManager.SyncAutoStart(config.StartWithWindows);
+            ConfigManager.SyncAutoStart(config.StartWithWindows, config.UseTaskSchedulerAutoStart);
 
             // 5. Start Desktop Watcher
             _desktopWatcher = new DesktopWatcher(_library);

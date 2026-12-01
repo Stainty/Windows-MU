@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using Microsoft.Win32;
@@ -10,6 +11,7 @@ namespace FastFolders.Core.Storage
         public int SchemaVersion { get; set; } = 1;
         public string? LibraryPath { get; set; }
         public bool StartWithWindows { get; set; } = true;
+        public bool UseTaskSchedulerAutoStart { get; set; } = false;
         public bool HasShownStartupTip { get; set; } = false;
         public int HoverFadeDurationMs { get; set; } = 0;
         public DateTime LastUpdated { get; set; } = DateTime.UtcNow;
@@ -58,7 +60,7 @@ namespace FastFolders.Core.Storage
                 string json = JsonSerializer.Serialize(config, JsonOptions);
                 File.WriteAllText(ConfigFilePath, json);
 
-                SyncAutoStart(config.StartWithWindows);
+                SyncAutoStart(config.StartWithWindows, config.UseTaskSchedulerAutoStart);
                 ConfigSaved?.Invoke(config);
             }
             catch (Exception ex)
@@ -67,33 +69,62 @@ namespace FastFolders.Core.Storage
             }
         }
 
-        public static void SyncAutoStart(bool enable)
+        public static void SyncAutoStart(bool enable, bool useTaskScheduler = false)
         {
+            const string appName = "FastFolders";
+            string exePath = Environment.ProcessPath ?? "";
+
             try
             {
                 using var runKey = Registry.CurrentUser.OpenSubKey(
                     @"Software\Microsoft\Windows\CurrentVersion\Run", true);
 
-                if (runKey == null) return;
-
-                const string appName = "FastFolders";
-                if (enable)
+                if (runKey != null)
                 {
-                    string exePath = Environment.ProcessPath ?? "";
-                    if (!string.IsNullOrEmpty(exePath))
+                    if (enable && !useTaskScheduler && !string.IsNullOrEmpty(exePath))
                     {
                         runKey.SetValue(appName, $"\"{exePath}\"");
                     }
-                }
-                else
-                {
-                    if (runKey.GetValue(appName) != null)
+                    else if (runKey.GetValue(appName) != null)
                     {
                         runKey.DeleteValue(appName, false);
                     }
                 }
             }
             catch { }
+
+            try
+            {
+                if (enable && useTaskScheduler && !string.IsNullOrEmpty(exePath))
+                {
+                    // Try with highest privileges first; fall back to standard user task if not elevated
+                    int code = RunSchtasks($"/Create /TN \"{appName}\" /TR \"\\\"{exePath}\\\"\" /SC ONLOGON /RL HIGHEST /F");
+                    if (code != 0)
+                    {
+                        RunSchtasks($"/Create /TN \"{appName}\" /TR \"\\\"{exePath}\\\"\" /SC ONLOGON /F");
+                    }
+                }
+                else
+                {
+                    RunSchtasks($"/Delete /TN \"{appName}\" /F");
+                }
+            }
+            catch { }
+        }
+
+        private static int RunSchtasks(string arguments)
+        {
+            using var proc = Process.Start(new ProcessStartInfo
+            {
+                FileName = "schtasks.exe",
+                Arguments = arguments,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden
+            });
+            if (proc == null) return -1;
+            proc.WaitForExit(5000);
+            return proc.ExitCode;
         }
     }
 }

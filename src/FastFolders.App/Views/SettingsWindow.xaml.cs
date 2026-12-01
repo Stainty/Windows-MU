@@ -42,6 +42,8 @@ namespace FastFolders.App.Views
                 var config = ConfigManager.LoadConfig();
                 TxtCurrentPath.Text = string.IsNullOrEmpty(config.LibraryPath) ? "Не настроено" : config.LibraryPath;
                 ChkAutoStart.IsChecked = config.StartWithWindows;
+                ChkTaskScheduler.IsChecked = config.UseTaskSchedulerAutoStart;
+                ChkTaskScheduler.IsEnabled = config.StartWithWindows;
 
                 int targetMs = config.HoverFadeDurationMs;
                 foreach (System.Windows.Controls.ComboBoxItem item in CmbHoverAnimation.Items)
@@ -128,6 +130,15 @@ namespace FastFolders.App.Views
             if (_isLoadingSettings) return;
             var config = ConfigManager.LoadConfig();
             config.StartWithWindows = ChkAutoStart.IsChecked == true;
+            ChkTaskScheduler.IsEnabled = config.StartWithWindows;
+            ConfigManager.SaveConfig(config);
+        }
+
+        private void ChkTaskScheduler_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isLoadingSettings) return;
+            var config = ConfigManager.LoadConfig();
+            config.UseTaskSchedulerAutoStart = ChkTaskScheduler.IsChecked == true;
             ConfigManager.SaveConfig(config);
         }
 
