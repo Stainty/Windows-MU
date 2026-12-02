@@ -7,7 +7,8 @@ namespace DesktopPresets.App.Models;
 public enum WindowShowState
 {
     Normal,
-    Maximized
+    Maximized,
+    Minimized
 }
 
 /// <summary>
@@ -64,7 +65,12 @@ public sealed class DiscoveredWindow
     public string LaunchPath { get; set; } = string.Empty;
     public string LaunchNote { get; set; } = string.Empty;
 
-    public string ShowStateText => ShowState == WindowShowState.Maximized ? "Максимизировано" : "Обычное";
+    public string ShowStateText => ShowState switch
+    {
+        WindowShowState.Maximized => "Максимизировано",
+        WindowShowState.Minimized => "Свёрнуто",
+        _ => "Обычное"
+    };
 
     public string LaunchDisplayText
     {

@@ -119,9 +119,12 @@ public sealed class WindowDiscovery
             return false;
         }
 
-        var showState = placement.showCmd == NativeMethods.SW_SHOWMAXIMIZED
-            ? WindowShowState.Maximized
-            : WindowShowState.Normal;
+        var showState = placement.showCmd switch
+        {
+            NativeMethods.SW_SHOWMAXIMIZED => WindowShowState.Maximized,
+            NativeMethods.SW_SHOWMINIMIZED => WindowShowState.Minimized,
+            _ => WindowShowState.Normal
+        };
 
         var monitor = _monitorService.GetMonitorForWindow(hwnd, monitors);
         var work = monitor?.WorkArea ?? new MonitorBounds(0, 0, 1920, 1080);

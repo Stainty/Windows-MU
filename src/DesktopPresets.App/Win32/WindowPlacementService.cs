@@ -93,6 +93,28 @@ public sealed class WindowPlacementService
         var x = Math.Clamp(rawX, work.Left, Math.Max(work.Left, work.Right - width));
         var y = Math.Clamp(rawY, work.Top, Math.Max(work.Top, work.Bottom - height));
 
+        if (spec.ShowState == WindowShowState.Minimized)
+        {
+            if (!NativeMethods.IsIconic(hwnd))
+            {
+                NativeMethods.SetWindowPos(
+                    hwnd,
+                    IntPtr.Zero,
+                    x,
+                    y,
+                    width,
+                    height,
+                    NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE);
+                NativeMethods.ShowWindow(hwnd, NativeMethods.SW_SHOWMINNOACTIVE);
+            }
+
+            return new WindowRestoreItemResult(
+                spec,
+                WindowRestoreStatus.Restored,
+                "Восстановлено в свёрнутом виде.",
+                movedFromMissing);
+        }
+
         if (NativeMethods.IsIconic(hwnd))
         {
             NativeMethods.ShowWindow(hwnd, NativeMethods.SW_RESTORE);
