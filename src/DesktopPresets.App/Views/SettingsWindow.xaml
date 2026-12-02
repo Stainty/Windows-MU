@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Настройки — Desktop Presets"
         Icon="pack://application:,,,/Assets/app.ico"
-        Width="480"
+        Width="540"
         SizeToContent="Height"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
@@ -50,9 +50,11 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <Border Grid.Row="0" Style="{StaticResource CardStyle}">
+                <!-- Автозапуск -->
+                <Border Grid.Row="0" Style="{StaticResource CardStyle}" Margin="0,0,0,12">
                     <StackPanel>
                         <CheckBox x:Name="AutoStartCheckBox"
                                   Content="Запускать Desktop Presets вместе с Windows (реестр Run)"
@@ -61,7 +63,6 @@
                                   Checked="OnAutoStartChanged"
                                   Unchecked="OnAutoStartChanged"/>
 
-                        <!-- Быстрый запуск через Планировщик заданий -->
                         <Border Background="{DynamicResource ThemeInnerPanelBackgroundBrush}"
                                 BorderBrush="{DynamicResource ThemeInnerPanelBorderBrush}"
                                 BorderThickness="1"
@@ -107,16 +108,88 @@
                         <ComboBox x:Name="DefaultPresetCombo"
                                   DisplayMemberPath="Name"
                                   SelectedValuePath="Id"/>
-
-                        <TextBlock Text="Для создания задачи в Планировщике заданий Windows может запросить подтверждение администратора (UAC), но сама программа всегда запускается с обычными правами."
-                                   FontSize="11.5"
-                                   Foreground="{DynamicResource ThemeTextMutedBrush}"
-                                   Margin="0,12,0,0"
-                                   TextWrapping="Wrap"/>
                     </StackPanel>
                 </Border>
 
-                <DockPanel Grid.Row="1" Margin="0,14,0,0" LastChildFill="False">
+                <!-- Горячие клавиши -->
+                <Border Grid.Row="1" Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,6" LastChildFill="False">
+                            <TextBlock DockPanel.Dock="Left"
+                                       Text="Горячие клавиши активации пресетов"
+                                       FontSize="13"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                       VerticalAlignment="Center"/>
+                            <Button DockPanel.Dock="Right"
+                                    Content="По умолчанию (Ctrl+Alt+F1…)"
+                                    Padding="10,4"
+                                    MinHeight="28"
+                                    FontSize="11.5"
+                                    Click="OnAssignDefaultHotkeysClick"/>
+                        </DockPanel>
+
+                        <TextBlock Text="Нажмите на поле справа от пресета и нажмите нужную комбинацию (например, Ctrl + Alt + F1)."
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                   Margin="0,0,0,10"
+                                   TextWrapping="Wrap"/>
+
+                        <ScrollViewer MaxHeight="170"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <ItemsControl x:Name="HotkeysItemsControl">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="170"/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <TextBlock Grid.Column="0"
+                                                       Text="{Binding PresetName}"
+                                                       FontSize="12.5"
+                                                       Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                                       VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Margin="0,0,10,0"/>
+
+                                            <TextBox Grid.Column="1"
+                                                     Text="{Binding HotkeyDisplay, Mode=OneWay}"
+                                                     IsReadOnly="True"
+                                                     Cursor="Hand"
+                                                     HorizontalContentAlignment="Center"
+                                                     Tag="{Binding}"
+                                                     GotKeyboardFocus="OnHotkeyBoxGotFocus"
+                                                     LostKeyboardFocus="OnHotkeyBoxLostFocus"
+                                                     PreviewKeyDown="OnHotkeyBoxPreviewKeyDown"/>
+
+                                            <Button Grid.Column="3"
+                                                    Content="✕"
+                                                    ToolTip="Очистить бинд"
+                                                    MinWidth="34"
+                                                    Padding="8,4"
+                                                    Tag="{Binding}"
+                                                    Click="OnClearHotkeyClick"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+
+                        <TextBlock x:Name="NoPresetsHotkeysHint"
+                                   Text="Создайте хотя бы один пресет, чтобы назначить ему горячую клавишу."
+                                   FontSize="12"
+                                   Foreground="{DynamicResource ThemeTextMutedBrush}"
+                                   Visibility="Collapsed"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Footer -->
+                <DockPanel Grid.Row="2" Margin="0,14,0,0" LastChildFill="False">
                     <Button DockPanel.Dock="Left"
                             Content="Папка данных и логов"
                             Click="OnOpenDataFolderClick"/>

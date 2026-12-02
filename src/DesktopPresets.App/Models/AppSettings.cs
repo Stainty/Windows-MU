@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using System.Windows.Input;
 
 namespace DesktopPresets.App.Models;
 
@@ -11,6 +12,60 @@ public enum StartupBehavior
     ShowQuickSelector,
     RunDefaultPreset,
     StayInTray
+}
+
+/// <summary>
+/// Привязка глобальной горячей клавиши к пресету.
+/// </summary>
+public sealed class PresetHotkeyBinding
+{
+    public string PresetId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Битовая маска Win32-модификаторов: Alt=1, Ctrl=2, Shift=4, Win=8.
+    /// </summary>
+    public uint Modifiers { get; set; }
+
+    /// <summary>
+    /// Виртуальный код клавиши Win32 (VK_*).
+    /// </summary>
+    public int VirtualKey { get; set; }
+
+    [JsonIgnore]
+    public string DisplayString => FormatHotkey(Modifiers, VirtualKey);
+
+    public static string FormatHotkey(uint modifiers, int virtualKey)
+    {
+        if (virtualKey <= 0)
+        {
+            return "(не назначено)";
+        }
+
+        var parts = new List<string>(5);
+        if ((modifiers & 0x0002) != 0) parts.Add("Ctrl");
+        if ((modifiers & 0x0001) != 0) parts.Add("Alt");
+        if ((modifiers & 0x0004) != 0) parts.Add("Shift");
+        if ((modifiers & 0x0008) != 0) parts.Add("Win");
+
+        var key = KeyInterop.KeyFromVirtualKey(virtualKey);
+        parts.Add(FormatKeyName(key, virtualKey));
+        return string.Join(" + ", parts);
+    }
+
+    private static string FormatKeyName(Key key, int vk)
+    {
+        if (key is >= Key.D0 and <= Key.D9)
+        {
+            return ((char)('0' + (key - Key.D0))).ToString();
+        }
+
+        if (key is >= Key.NumPad0 and <= Key.NumPad9)
+        {
+            return $"Num{key - Key.NumPad0}";
+        }
+
+        return key != Key.None ? key.ToString() : $"VK_{vk:X2}";
+    }
 }
 
 /// <summary>
@@ -39,4 +94,14 @@ public sealed class AppSettings
     /// Показывалось ли первичное предложение включить быстрый запуск.
     /// </summary>
     public bool FirstRunStartupPromptShown { get; set; } = false;
+
+    /// <summary>
+    /// Назначены ли стартовые горячие клавиши по умолчанию (Ctrl+Alt+F1..).
+    /// </summary>
+    public bool HotkeysInitialized { get; set; } = false;
+
+    /// <summary>
+    /// Глобальные горячие клавиши для активации пресетов.
+    /// </summary>
+    public List<PresetHotkeyBinding> HotkeyBindings { get; set; } = [];
 }

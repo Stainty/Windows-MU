@@ -33,6 +33,7 @@ public sealed class SettingsService
                 return BackupCorruptedAndReturnDefault("Файл настроек пуст или имеет неверный формат.");
             }
 
+            settings.HotkeyBindings ??= [];
             return (settings, null);
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)

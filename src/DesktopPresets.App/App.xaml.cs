@@ -1,8 +1,10 @@
 using System.Threading;
 using System.Windows;
+using System.Windows.Input;
 using DesktopPresets.App.Models;
 using DesktopPresets.App.Services;
 using DesktopPresets.App.Views;
+using DesktopPresets.App.Win32;
 using Application = System.Windows.Application;
 
 namespace DesktopPresets.App;
@@ -24,12 +26,14 @@ public partial class App : Application
     private PresetRepository _presetRepository = null!;
     private PresetManager _presetManager = null!;
     private ActivationCoordinator _activationCoordinator = null!;
+    private GlobalHotkeyService? _hotkeyService;
     private TrayService? _trayService;
     private AppSettings _settings = null!;
     private MainWindow? _mainWindow;
     private QuickSelectorWindow? _quickSelectorWindow;
     private SettingsWindow? _settingsWindow;
     private SnapshotWizardWindow? _snapshotWizardWindow;
+    private bool _isHotkeyActivating;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -80,6 +84,10 @@ public partial class App : Application
 
         // Синхронизируем состояние настройки с реестром при старте.
         _settings.AutoStartEnabled = _startupService.IsEnabledInRegistry();
+
+        EnsureDefaultHotkeys();
+        _hotkeyService = new GlobalHotkeyService(OnPresetHotkeyTriggered);
+        RegisterHotkeys(showWarnings: false);
 
         _trayService = new TrayService(
             onOpenQuickSelector: ShowQuickSelector,
@@ -285,14 +293,101 @@ public partial class App : Application
             _settingsWindow.Owner = _mainWindow;
         }
 
-        _settingsWindow.ShowDialog();
+        if (_settingsWindow.ShowDialog() == true)
+        {
+            RegisterHotkeys(showWarnings: true);
+        }
         _settingsWindow = null;
+    }
+
+    private void EnsureDefaultHotkeys()
+    {
+        if (_settings.HotkeysInitialized)
+        {
+            return;
+        }
+
+        const uint ctrlAlt = NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT;
+        var presets = _presetManager.Presets;
+        for (var i = 0; i < presets.Count && i < 12; i++)
+        {
+            _settings.HotkeyBindings.Add(new PresetHotkeyBinding
+            {
+                PresetId = presets[i].Id,
+                Modifiers = ctrlAlt,
+                VirtualKey = KeyInterop.VirtualKeyFromKey(Key.F1 + i)
+            });
+        }
+
+        _settings.HotkeysInitialized = true;
+        _settingsService.Save(_settings);
+    }
+
+    private void RegisterHotkeys(bool showWarnings)
+    {
+        if (_hotkeyService is null)
+        {
+            return;
+        }
+
+        var presetNames = _presetManager.Presets.ToDictionary(p => p.Id, p => p.Name);
+        var warnings = _hotkeyService.RegisterAll(_settings.HotkeyBindings, presetNames);
+        if (showWarnings && warnings.Count > 0)
+        {
+            AppMessageBox.Show(
+                string.Join("\n\n", warnings),
+                "Горячие клавиши",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+    }
+
+    private async void OnPresetHotkeyTriggered(string presetId)
+    {
+        if (_isHotkeyActivating)
+        {
+            return;
+        }
+
+        var preset = _presetManager.Presets.FirstOrDefault(p => p.Id == presetId);
+        if (preset is null)
+        {
+            return;
+        }
+
+        _isHotkeyActivating = true;
+        try
+        {
+            LoggingService.Info($"Активация пресета '{preset.Name}' по горячей клавише.");
+            var report = await _activationCoordinator.ActivateAsync(preset, progress: null, CancellationToken.None);
+            if (report.HasErrors)
+            {
+                var details = report.ActionResults
+                    .Where(a => a.Status == ActionStepStatus.Failed)
+                    .Select(a => $"• {a.Title}: {a.Message}")
+                    .Concat(report.WindowResults
+                        .Where(w => w.Status != WindowRestoreStatus.Restored)
+                        .Select(w => $"• {w.Spec.DisplayName}: {w.Message}"));
+
+                AppMessageBox.Show(
+                    $"Пресет «{preset.Name}» выполнен с замечаниями:\n\n{string.Join("\n", details)}",
+                    "Desktop Presets",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+        }
+        finally
+        {
+            _isHotkeyActivating = false;
+        }
     }
 
     private void ExitApplication()
     {
         LoggingService.Info("Завершение работы приложения.");
         _activationListenerCts?.Cancel();
+        _hotkeyService?.Dispose();
+        _hotkeyService = null;
         _trayService?.Dispose();
         _trayService = null;
 
