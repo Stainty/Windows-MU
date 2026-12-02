@@ -25,34 +25,45 @@ public sealed class PresetManager
         return warnings;
     }
 
-    public Preset CreateFromSnapshot(string name, IEnumerable<WindowSpec> windows)
+    public Preset CreateFromSnapshot(string name, IEnumerable<DiscoveredWindow> selectedWindows)
     {
-        var windowList = windows.Select(CloneWindow).ToList();
+        var windowList = new List<WindowSpec>();
         var actions = new List<LaunchAction>();
-        var actionByExe = new Dictionary<string, LaunchAction>(StringComparer.OrdinalIgnoreCase);
+        var actionByPath = new Dictionary<string, LaunchAction>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var win in windowList)
+        foreach (var discovered in selectedWindows)
         {
-            if (win.AutoLaunchIfMissing && !string.IsNullOrWhiteSpace(win.ExecutablePath))
+            var win = discovered.ToWindowSpec();
+            var launchPath = !string.IsNullOrWhiteSpace(discovered.LaunchPath)
+                ? discovered.LaunchPath
+                : win.ExecutablePath;
+
+            if (win.AutoLaunchIfMissing && !string.IsNullOrWhiteSpace(launchPath))
             {
-                if (!actionByExe.TryGetValue(win.ExecutablePath, out var action))
+                if (!actionByPath.TryGetValue(launchPath, out var action))
                 {
+                    var ext = System.IO.Path.GetExtension(launchPath);
+                    var isBat = string.Equals(ext, ".bat", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(ext, ".cmd", StringComparison.OrdinalIgnoreCase);
+
                     action = new LaunchAction
                     {
                         Id = Guid.NewGuid().ToString("N"),
-                        Kind = LaunchActionKind.Exe,
-                        Name = win.ProcessName,
-                        Path = win.ExecutablePath,
-                        WorkingDirectory = System.IO.Path.GetDirectoryName(win.ExecutablePath) ?? string.Empty,
-                        LaunchIfMissing = true,
+                        Kind = isBat ? LaunchActionKind.Bat : LaunchActionKind.Exe,
+                        Name = System.IO.Path.GetFileNameWithoutExtension(launchPath),
+                        Path = launchPath,
+                        WorkingDirectory = System.IO.Path.GetDirectoryName(launchPath) ?? string.Empty,
+                        LaunchIfMissing = !isBat,
                         DelayAfterMs = 500
                     };
-                    actionByExe[win.ExecutablePath] = action;
+                    actionByPath[launchPath] = action;
                     actions.Add(action);
                 }
 
                 win.LaunchActionId = action.Id;
             }
+
+            windowList.Add(win);
         }
 
         var now = DateTime.UtcNow;

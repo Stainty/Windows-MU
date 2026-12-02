@@ -272,7 +272,7 @@ public partial class App : Application
         {
             var created = _presetManager.CreateFromSnapshot(
                 _snapshotWizardWindow.ConfirmedPresetName,
-                _snapshotWizardWindow.ConfirmedWindows);
+                _snapshotWizardWindow.ConfirmedDiscoveredWindows);
             _mainWindow?.RefreshPresets(created.Id);
             ShowMainWindow();
         }

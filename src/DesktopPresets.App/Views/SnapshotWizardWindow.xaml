@@ -91,6 +91,11 @@
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <Button x:Name="ChangeLaunchFileButton"
+                                Content="Файл запуска (.exe / .bat)…"
+                                ToolTip="Указать .exe или .bat для выбранного окна"
+                                Margin="0,0,8,0"
+                                Click="OnChangeLaunchFileClick"/>
                         <Button Content="Добавить вручную (.exe / .lnk)…"
                                 Margin="0,0,8,0"
                                 Click="OnAddManualClick"/>
@@ -139,6 +144,10 @@
                                                 Binding="{Binding ProcessName}"
                                                 IsReadOnly="True"
                                                 Width="110"/>
+                            <DataGridTextColumn Header="Файл запуска"
+                                                Binding="{Binding LaunchDisplayText}"
+                                                IsReadOnly="True"
+                                                Width="220"/>
                             <DataGridTextColumn Header="Монитор"
                                                 Binding="{Binding MonitorLabel}"
                                                 IsReadOnly="True"

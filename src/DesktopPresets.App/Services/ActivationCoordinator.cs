@@ -123,6 +123,13 @@ public sealed class ActivationCoordinator
                     continue;
                 }
 
+                // Если окно уже привязано к действию из LaunchActions (например, steam.exe или .bat), не запускаем его повторно по ExecutablePath окна.
+                if (!string.IsNullOrWhiteSpace(spec.LaunchActionId) &&
+                    preset.LaunchActions.Any(a => a.Id == spec.LaunchActionId))
+                {
+                    continue;
+                }
+
                 if (launchedExePaths.Contains(spec.ExecutablePath))
                 {
                     continue;

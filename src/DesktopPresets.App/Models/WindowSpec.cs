@@ -61,8 +61,21 @@ public sealed class DiscoveredWindow
     public bool IsSelected { get; set; } = true;
     public bool AutoLaunchIfMissing { get; set; } = true;
     public string DisplayName { get; set; } = string.Empty;
+    public string LaunchPath { get; set; } = string.Empty;
+    public string LaunchNote { get; set; } = string.Empty;
 
     public string ShowStateText => ShowState == WindowShowState.Maximized ? "Максимизировано" : "Обычное";
+
+    public string LaunchDisplayText
+    {
+        get
+        {
+            var fileName = string.IsNullOrWhiteSpace(LaunchPath)
+                ? "(не указано)"
+                : System.IO.Path.GetFileName(LaunchPath);
+            return string.IsNullOrWhiteSpace(LaunchNote) ? fileName : $"{fileName} ({LaunchNote})";
+        }
+    }
 
     public WindowSpec ToWindowSpec() => new()
     {

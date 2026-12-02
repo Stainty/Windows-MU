@@ -17,7 +17,7 @@ public partial class SnapshotWizardWindow : Window
     private readonly ObservableCollection<DiscoveredWindow> _windows = [];
 
     public string ConfirmedPresetName { get; private set; } = string.Empty;
-    public IReadOnlyList<WindowSpec> ConfirmedWindows { get; private set; } = [];
+    public IReadOnlyList<DiscoveredWindow> ConfirmedDiscoveredWindows { get; private set; } = [];
 
     public SnapshotWizardWindow()
     {
@@ -106,6 +106,7 @@ public partial class SnapshotWizardWindow : Window
             DisplayName = processName,
             ProcessName = processName,
             ExecutablePath = exePath,
+            LaunchPath = exePath,
             ClassName = string.Empty,
             MonitorDeviceName = string.Empty,
             MonitorLabel = "Основной монитор",
@@ -119,6 +120,51 @@ public partial class SnapshotWizardWindow : Window
         WindowsGrid.SelectedItem = manualItem;
         WindowsGrid.ScrollIntoView(manualItem);
         StatusTextBlock.Text = $"Добавлено вручную: {processName} (всего в списке: {_windows.Count})";
+    }
+
+    private void OnChangeLaunchFileClick(object sender, RoutedEventArgs e)
+    {
+        if (WindowsGrid.SelectedItem is not DiscoveredWindow selected)
+        {
+            AppMessageBox.Show(
+                "Сначала выберите окно в таблице, для которого нужно указать файл запуска.",
+                "Файл запуска",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information,
+                this);
+            return;
+        }
+
+        var dialog = new OpenFileDialog
+        {
+            Title = $"Выберите файл запуска для «{selected.DisplayName}»",
+            Filter = "Приложения и скрипты (*.exe;*.bat;*.cmd;*.lnk)|*.exe;*.bat;*.cmd;*.lnk|Все файлы (*.*)|*.*",
+            CheckFileExists = true
+        };
+
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        var chosenPath = dialog.FileName;
+        if (string.Equals(Path.GetExtension(chosenPath), ".lnk", StringComparison.OrdinalIgnoreCase))
+        {
+            var (ok, resolved, err) = ShortcutResolver.ResolveExecutablePath(chosenPath);
+            if (!ok)
+            {
+                AppMessageBox.Show(err ?? "Не удалось прочитать ярлык.", "Файл запуска", MessageBoxButton.OK, MessageBoxImage.Warning, this);
+                return;
+            }
+            chosenPath = resolved;
+        }
+
+        selected.LaunchPath = chosenPath;
+        selected.AutoLaunchIfMissing = true;
+        selected.IsSelected = true;
+        selected.LaunchNote = $"Вручную: {Path.GetFileName(chosenPath)}";
+        WindowsGrid.Items.Refresh();
+        StatusTextBlock.Text = $"Для «{selected.DisplayName}» указан файл запуска: {Path.GetFileName(chosenPath)}";
     }
 
     private void OnConfirmClick(object sender, RoutedEventArgs e)
@@ -136,7 +182,7 @@ public partial class SnapshotWizardWindow : Window
             return;
         }
 
-        var selected = _windows.Where(w => w.IsSelected).Select(w => w.ToWindowSpec()).ToList();
+        var selected = _windows.Where(w => w.IsSelected).ToList();
         if (selected.Count == 0)
         {
             AppMessageBox.Show(
@@ -149,7 +195,7 @@ public partial class SnapshotWizardWindow : Window
         }
 
         ConfirmedPresetName = presetName;
-        ConfirmedWindows = selected;
+        ConfirmedDiscoveredWindows = selected;
 
         DialogResult = true;
         Close();

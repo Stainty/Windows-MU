@@ -7,6 +7,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using DesktopPresets.App.Models;
+using DesktopPresets.App.Services;
 
 namespace DesktopPresets.App.Win32;
 
@@ -133,6 +134,9 @@ public sealed class WindowDiscovery
 
         var (exePath, processName, accessDenied) = GetProcessIdentity(pid);
         var icon = GetIconCached(exePath, iconCache);
+        var launchInfo = accessDenied
+            ? new ResolvedLaunchInfo(exePath, false, "Требуются права администратора")
+            : LauncherResolver.Resolve(exePath, processName);
 
         window = new DiscoveredWindow
         {
@@ -150,7 +154,9 @@ public sealed class WindowDiscovery
             Icon = icon,
             IsAccessDenied = accessDenied,
             IsSelected = !accessDenied,
-            AutoLaunchIfMissing = !accessDenied && !string.IsNullOrWhiteSpace(exePath)
+            AutoLaunchIfMissing = !accessDenied && launchInfo.AutoLaunchByDefault,
+            LaunchPath = launchInfo.LaunchPath,
+            LaunchNote = launchInfo.Note
         };
 
         return true;
