@@ -7,13 +7,26 @@
 
         <LinearGradientBrush x:Key="ThemeWindowBackgroundBrush" StartPoint="0,0" EndPoint="0,1">
             <GradientStop Color="#0B0F19" Offset="0.0"/>
-            <GradientStop Color="#0B0F19" Offset="0.45"/>
-            <GradientStop Color="#000000" Offset="0.70"/>
-            <GradientStop Color="#000000" Offset="1.0"/>
+            <GradientStop Color="#0B0F19" Offset="0.20"/>
+            <GradientStop Color="#070A12" Offset="0.60"/>
+            <GradientStop Color="#04060B" Offset="0.90"/>
+            <GradientStop Color="#04060B" Offset="1.0"/>
         </LinearGradientBrush>
-        <SolidColorBrush x:Key="ThemeCardBackgroundBrush" Color="#151E2E"/>
+        <LinearGradientBrush x:Key="ThemeCardBackgroundBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#151E2E" Offset="0.0"/>
+            <GradientStop Color="#151E2E" Offset="0.25"/>
+            <GradientStop Color="#101725" Offset="0.65"/>
+            <GradientStop Color="#0B101B" Offset="0.95"/>
+            <GradientStop Color="#0B101B" Offset="1.0"/>
+        </LinearGradientBrush>
         <SolidColorBrush x:Key="ThemeCardBorderBrush" Color="#26354A"/>
-        <SolidColorBrush x:Key="ThemeInnerPanelBackgroundBrush" Color="#0B1120"/>
+        <LinearGradientBrush x:Key="ThemeInnerPanelBackgroundBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#0B1120" Offset="0.0"/>
+            <GradientStop Color="#0B1120" Offset="0.25"/>
+            <GradientStop Color="#080D1A" Offset="0.65"/>
+            <GradientStop Color="#060913" Offset="0.95"/>
+            <GradientStop Color="#060913" Offset="1.0"/>
+        </LinearGradientBrush>
         <SolidColorBrush x:Key="ThemeInnerPanelBorderBrush" Color="#1E293B"/>
         <SolidColorBrush x:Key="ThemeTextPrimaryBrush" Color="#F8FAFC"/>
         <SolidColorBrush x:Key="ThemeTextSecondaryBrush" Color="#94A3B8"/>

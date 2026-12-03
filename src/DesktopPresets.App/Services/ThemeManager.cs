@@ -21,21 +21,31 @@ public static class ThemeManager
 
         var res = Application.Current.Resources;
 
-        var windowGradient = new LinearGradientBrush
-        {
-            StartPoint = new System.Windows.Point(0, 0),
-            EndPoint = new System.Windows.Point(0, 1)
-        };
-        windowGradient.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#0B0F19"), 0.0));
-        windowGradient.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#0B0F19"), 0.45));
-        windowGradient.GradientStops.Add(new GradientStop(Colors.Black, 0.70));
-        windowGradient.GradientStops.Add(new GradientStop(Colors.Black, 1.0));
-        windowGradient.Freeze();
+        var windowGradient = CreateSoftGradient(
+            ("#0B0F19", 0.0),
+            ("#0B0F19", 0.20),
+            ("#070A12", 0.60),
+            ("#04060B", 0.90),
+            ("#04060B", 1.0));
         res["ThemeWindowBackgroundBrush"] = windowGradient;
 
-        SetBrush(res, "ThemeCardBackgroundBrush", "#151E2E");
+        var cardGradient = CreateSoftGradient(
+            ("#151E2E", 0.0),
+            ("#151E2E", 0.25),
+            ("#101725", 0.65),
+            ("#0B101B", 0.95),
+            ("#0B101B", 1.0));
+        res["ThemeCardBackgroundBrush"] = cardGradient;
+
         SetBrush(res, "ThemeCardBorderBrush", "#26354A");
-        SetBrush(res, "ThemeInnerPanelBackgroundBrush", "#0B1120");
+
+        var innerGradient = CreateSoftGradient(
+            ("#0B1120", 0.0),
+            ("#0B1120", 0.25),
+            ("#080D1A", 0.65),
+            ("#060913", 0.95),
+            ("#060913", 1.0));
+        res["ThemeInnerPanelBackgroundBrush"] = innerGradient;
         SetBrush(res, "ThemeInnerPanelBorderBrush", "#1E293B");
         SetBrush(res, "ThemeTextPrimaryBrush", "#F8FAFC");
         SetBrush(res, "ThemeTextSecondaryBrush", "#94A3B8");
@@ -64,6 +74,23 @@ public static class ThemeManager
         res[SystemColors.HighlightTextBrushKey] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8FAFC"));
         res[SystemColors.InactiveSelectionHighlightBrushKey] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E293B"));
         res[SystemColors.InactiveSelectionHighlightTextBrushKey] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8FAFC"));
+    }
+
+    private static LinearGradientBrush CreateSoftGradient(params (string Hex, double Offset)[] stops)
+    {
+        var brush = new LinearGradientBrush
+        {
+            StartPoint = new System.Windows.Point(0, 0),
+            EndPoint = new System.Windows.Point(0, 1)
+        };
+
+        foreach (var (hex, offset) in stops)
+        {
+            brush.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(hex), offset));
+        }
+
+        brush.Freeze();
+        return brush;
     }
 
     private static void SetBrush(ResourceDictionary res, string key, string hex)
