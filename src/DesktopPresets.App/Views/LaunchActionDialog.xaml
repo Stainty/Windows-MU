@@ -84,6 +84,12 @@
                                 <TextBox x:Name="WorkingDirTextBox"/>
                             </DockPanel>
 
+                            <TextBlock Text="Вид окна при запуске:" FontSize="12.5" Foreground="{DynamicResource ThemeTextSecondaryBrush}" Margin="0,0,0,6"/>
+                            <ComboBox x:Name="WindowStyleCombo"
+                                      DisplayMemberPath="Title"
+                                      SelectedValuePath="Value"
+                                      Margin="0,0,0,12"/>
+
                             <CheckBox x:Name="LaunchIfMissingCheckBox"
                                       Content="Не запускать повторно, если приложение уже открыто"
                                       IsChecked="True"

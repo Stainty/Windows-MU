@@ -88,6 +88,7 @@ public partial class App : Application
         EnsureDefaultHotkeys();
         _hotkeyService = new GlobalHotkeyService(OnPresetHotkeyTriggered);
         RegisterHotkeys(showWarnings: false);
+        _presetManager.PresetCreated += OnPresetCreated;
 
         _trayService = new TrayService(
             onOpenQuickSelector: ShowQuickSelector,
@@ -321,6 +322,33 @@ public partial class App : Application
 
         _settings.HotkeysInitialized = true;
         _settingsService.Save(_settings);
+    }
+
+    private void OnPresetCreated(Preset preset)
+    {
+        if (_settings.HotkeyBindings.Any(b => b.PresetId == preset.Id))
+        {
+            return;
+        }
+
+        const uint ctrlAlt = NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT;
+        for (var i = 0; i < 12; i++)
+        {
+            var vk = KeyInterop.VirtualKeyFromKey(Key.F1 + i);
+            var alreadyUsed = _settings.HotkeyBindings.Any(b => b.Modifiers == ctrlAlt && b.VirtualKey == vk);
+            if (!alreadyUsed)
+            {
+                _settings.HotkeyBindings.Add(new PresetHotkeyBinding
+                {
+                    PresetId = preset.Id,
+                    Modifiers = ctrlAlt,
+                    VirtualKey = vk
+                });
+                _settingsService.Save(_settings);
+                RegisterHotkeys(showWarnings: false);
+                break;
+            }
+        }
     }
 
     private void RegisterHotkeys(bool showWarnings)

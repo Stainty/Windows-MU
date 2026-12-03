@@ -19,6 +19,15 @@ public enum UrlBrowser
     Firefox
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum LaunchWindowStyle
+{
+    Default,
+    Normal,
+    Maximized,
+    Minimized
+}
+
 /// <summary>
 /// Упорядоченное действие запуска в пресете (EXE, BAT или HTTP/HTTPS URL).
 /// </summary>
@@ -32,6 +41,7 @@ public sealed class LaunchAction
     public string Arguments { get; set; } = string.Empty;
     public string WorkingDirectory { get; set; } = string.Empty;
     public bool LaunchIfMissing { get; set; } = true;
+    public LaunchWindowStyle WindowStyle { get; set; } = LaunchWindowStyle.Default;
 
     // Для URL
     public string Name { get; set; } = string.Empty;

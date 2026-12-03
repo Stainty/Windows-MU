@@ -16,6 +16,7 @@ public partial class LaunchActionDialog : Window
 {
     private sealed record KindOption(LaunchActionKind Value, string Title);
     private sealed record BrowserOption(UrlBrowser Value, string Title);
+    private sealed record WindowStyleOption(LaunchWindowStyle Value, string Title);
 
     public LaunchAction ResultAction { get; private set; }
 
@@ -38,6 +39,14 @@ public partial class LaunchActionDialog : Window
             new BrowserOption(UrlBrowser.Firefox, FormatBrowserOption(UrlBrowser.Firefox, "Mozilla Firefox"))
         };
 
+        WindowStyleCombo.ItemsSource = new[]
+        {
+            new WindowStyleOption(LaunchWindowStyle.Default, "По умолчанию"),
+            new WindowStyleOption(LaunchWindowStyle.Normal, "Обычное окно"),
+            new WindowStyleOption(LaunchWindowStyle.Maximized, "Развёрнутое"),
+            new WindowStyleOption(LaunchWindowStyle.Minimized, "Свёрнутое")
+        };
+
         ResultAction = existing is not null
             ? new LaunchAction
             {
@@ -47,6 +56,7 @@ public partial class LaunchActionDialog : Window
                 Arguments = existing.Arguments,
                 WorkingDirectory = existing.WorkingDirectory,
                 LaunchIfMissing = existing.LaunchIfMissing,
+                WindowStyle = existing.WindowStyle,
                 Name = existing.Name,
                 Url = existing.Url,
                 Browser = existing.Browser,
@@ -59,6 +69,7 @@ public partial class LaunchActionDialog : Window
         ArgumentsTextBox.Text = ResultAction.Arguments;
         WorkingDirTextBox.Text = ResultAction.WorkingDirectory;
         LaunchIfMissingCheckBox.IsChecked = ResultAction.LaunchIfMissing;
+        WindowStyleCombo.SelectedValue = ResultAction.WindowStyle;
         UrlNameTextBox.Text = ResultAction.Name;
         UrlTextBox.Text = ResultAction.Url;
         BrowserCombo.SelectedValue = ResultAction.Browser;
@@ -185,6 +196,7 @@ public partial class LaunchActionDialog : Window
             ResultAction.Arguments = ArgumentsTextBox.Text.Trim();
             ResultAction.WorkingDirectory = WorkingDirTextBox.Text.Trim();
             ResultAction.LaunchIfMissing = kind == LaunchActionKind.Exe && LaunchIfMissingCheckBox.IsChecked == true;
+            ResultAction.WindowStyle = WindowStyleCombo.SelectedValue is LaunchWindowStyle ws ? ws : LaunchWindowStyle.Default;
             ResultAction.Url = string.Empty;
         }
 

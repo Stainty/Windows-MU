@@ -530,11 +530,11 @@ public partial class MainWindow : Window
         if (wantPin)
         {
             var currentPinnedCount = _presetManager.Presets.Count(p => p.IsInQuickSelector && p.Id != selected.Id);
-            if (currentPinnedCount >= 6)
+            if (currentPinnedCount >= 9)
             {
                 QuickSelectorCheckBox.IsChecked = false;
                 AppMessageBox.Show(
-                    "В быстром селекторе может быть закреплено не более 6 пресетов. Сначала снимите отметку с другого пресета.",
+                    "В быстром селекторе может быть закреплено не более 9 пресетов. Сначала снимите отметку с другого пресета.",
                     "Быстрый селектор",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information,

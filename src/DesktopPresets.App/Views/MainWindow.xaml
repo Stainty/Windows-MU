@@ -161,7 +161,7 @@
                                            VerticalAlignment="Center"/>
                                 <CheckBox x:Name="QuickSelectorCheckBox"
                                           DockPanel.Dock="Right"
-                                          Content="В быстром селекторе (до 6)"
+                                          Content="В быстром селекторе (до 9)"
                                           VerticalAlignment="Center"
                                           Click="OnQuickSelectorCheckBoxClick"/>
                             </DockPanel>

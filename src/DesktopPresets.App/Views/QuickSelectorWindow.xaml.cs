@@ -8,11 +8,23 @@ using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 namespace DesktopPresets.App.Views;
 
 /// <summary>
-/// Компактный быстрый селектор (до 6 крупных кнопок пресетов).
+/// Компактный быстрый селектор (до 9 крупных кнопок пресетов с квадратной сеткой).
 /// </summary>
 public partial class QuickSelectorWindow : Window
 {
-    private const int MaxButtons = 6;
+    private const int MaxButtons = 9;
+
+    public static readonly DependencyProperty GridColumnsProperty = DependencyProperty.Register(
+        nameof(GridColumns),
+        typeof(int),
+        typeof(QuickSelectorWindow),
+        new PropertyMetadata(3));
+
+    public int GridColumns
+    {
+        get => (int)GetValue(GridColumnsProperty);
+        set => SetValue(GridColumnsProperty, value);
+    }
 
     private readonly PresetManager _presetManager;
     private readonly ActivationCoordinator _activationCoordinator;
@@ -46,6 +58,22 @@ public partial class QuickSelectorWindow : Window
 
         PresetsItemsControl.ItemsSource = items;
         EmptyHintText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        GridColumns = items.Count switch
+        {
+            <= 1 => 1,
+            2 => 2,
+            3 => 3,
+            4 => 2,
+            _ => 3
+        };
+
+        Width = GridColumns switch
+        {
+            1 => 300,
+            2 => 420,
+            _ => 560
+        };
     }
 
     private async void OnPresetButtonClick(object sender, RoutedEventArgs e)

@@ -17,6 +17,8 @@ public sealed class PresetManager
 
     public IReadOnlyList<Preset> Presets => _presets;
 
+    public event Action<Preset>? PresetCreated;
+
     public IReadOnlyList<string> Load()
     {
         _presets.Clear();
@@ -80,6 +82,7 @@ public sealed class PresetManager
         _repository.Save(preset);
         _presets.Add(preset);
         SortPresets();
+        PresetCreated?.Invoke(preset);
         return preset;
     }
 
@@ -98,6 +101,7 @@ public sealed class PresetManager
         _repository.Save(preset);
         _presets.Add(preset);
         SortPresets();
+        PresetCreated?.Invoke(preset);
         return preset;
     }
 
@@ -126,6 +130,7 @@ public sealed class PresetManager
                 Arguments = act.Arguments,
                 WorkingDirectory = act.WorkingDirectory,
                 LaunchIfMissing = act.LaunchIfMissing,
+                WindowStyle = act.WindowStyle,
                 Name = act.Name,
                 Url = act.Url,
                 Browser = act.Browser,
@@ -158,6 +163,7 @@ public sealed class PresetManager
         _repository.Save(copy);
         _presets.Add(copy);
         SortPresets();
+        PresetCreated?.Invoke(copy);
         return copy;
     }
 

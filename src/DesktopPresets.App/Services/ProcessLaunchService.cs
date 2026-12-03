@@ -35,8 +35,8 @@ public sealed class ProcessLaunchService
         try
         {
             var startInfo = action.Kind == LaunchActionKind.Bat
-                ? CreateBatStartInfo(action.Path, action.Arguments, workingDir)
-                : CreateExeStartInfo(action.Path, action.Arguments, workingDir);
+                ? CreateBatStartInfo(action.Path, action.Arguments, workingDir, action.WindowStyle)
+                : CreateExeStartInfo(action.Path, action.Arguments, workingDir, action.WindowStyle);
 
             using var process = Process.Start(startInfo);
             if (process is null)
@@ -52,27 +52,36 @@ public sealed class ProcessLaunchService
         }
     }
 
-    private static ProcessStartInfo CreateExeStartInfo(string exePath, string arguments, string workingDir)
+    private static ProcessStartInfo CreateExeStartInfo(string exePath, string arguments, string workingDir, LaunchWindowStyle windowStyle)
     {
         return new ProcessStartInfo
         {
             FileName = exePath,
             Arguments = arguments ?? string.Empty,
             WorkingDirectory = workingDir,
-            UseShellExecute = false
+            UseShellExecute = false,
+            WindowStyle = ToProcessWindowStyle(windowStyle)
         };
     }
 
-    private static ProcessStartInfo CreateBatStartInfo(string batPath, string arguments, string workingDir)
+    private static ProcessStartInfo CreateBatStartInfo(string batPath, string arguments, string workingDir, LaunchWindowStyle windowStyle)
     {
         return new ProcessStartInfo
         {
             FileName = "cmd.exe",
             Arguments = BuildCmdArguments(batPath, arguments),
             WorkingDirectory = workingDir,
-            UseShellExecute = false
+            UseShellExecute = false,
+            WindowStyle = ToProcessWindowStyle(windowStyle)
         };
     }
+
+    private static ProcessWindowStyle ToProcessWindowStyle(LaunchWindowStyle style) => style switch
+    {
+        LaunchWindowStyle.Minimized => ProcessWindowStyle.Minimized,
+        LaunchWindowStyle.Maximized => ProcessWindowStyle.Maximized,
+        _ => ProcessWindowStyle.Normal
+    };
 
     /// <summary>
     /// Формирует аргументы для cmd.exe /d /s /c с внешней парой кавычек,
