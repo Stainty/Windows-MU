@@ -24,7 +24,7 @@ namespace FastFolders.App.Tray
             {
                 Text = "FastFolders",
                 Visible = true,
-                Icon = IconComposer.CreateTrayIcon()
+                Icon = LoadAppIcon()
             };
 
             var contextMenu = new ContextMenuStrip();
@@ -49,12 +49,27 @@ namespace FastFolders.App.Tray
             try
             {
                 _notifyIcon.Visible = false;
-                _notifyIcon.Icon = IconComposer.CreateTrayIcon();
+                _notifyIcon.Icon = LoadAppIcon();
                 _notifyIcon.Visible = true;
             }
             catch { }
 
             ExplorerRestarted?.Invoke();
+        }
+
+        private static Icon LoadAppIcon()
+        {
+            try
+            {
+                var streamInfo = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.ico"));
+                if (streamInfo != null)
+                {
+                    using var stream = streamInfo.Stream;
+                    return new Icon(stream);
+                }
+            }
+            catch { }
+            return IconComposer.CreateTrayIcon();
         }
 
         public void OpenLibrary()
