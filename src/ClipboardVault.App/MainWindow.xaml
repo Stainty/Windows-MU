@@ -29,7 +29,7 @@
             </Grid.RowDefinitions>
 
             <!-- Пользовательский заголовок -->
-            <Grid Grid.Row="0" Background="{DynamicResource ThemeWindowBackgroundBrush}">
+            <Grid Grid.Row="0" Background="Transparent">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
