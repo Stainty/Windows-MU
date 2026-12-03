@@ -21,7 +21,18 @@ public static class ThemeManager
 
         var res = Application.Current.Resources;
 
-        SetBrush(res, "ThemeWindowBackgroundBrush", "#0B0F19");
+        var windowGradient = new LinearGradientBrush
+        {
+            StartPoint = new System.Windows.Point(0, 0),
+            EndPoint = new System.Windows.Point(0, 1)
+        };
+        windowGradient.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#0B0F19"), 0.0));
+        windowGradient.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#0B0F19"), 0.45));
+        windowGradient.GradientStops.Add(new GradientStop(Colors.Black, 0.70));
+        windowGradient.GradientStops.Add(new GradientStop(Colors.Black, 1.0));
+        windowGradient.Freeze();
+        res["ThemeWindowBackgroundBrush"] = windowGradient;
+
         SetBrush(res, "ThemeCardBackgroundBrush", "#151E2E");
         SetBrush(res, "ThemeCardBorderBrush", "#26354A");
         SetBrush(res, "ThemeInnerPanelBackgroundBrush", "#0B1120");

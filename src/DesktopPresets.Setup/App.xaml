@@ -5,7 +5,12 @@
     <Application.Resources>
         <FontFamily x:Key="AppFont">Segoe UI, sans-serif</FontFamily>
 
-        <SolidColorBrush x:Key="ThemeWindowBackgroundBrush" Color="#0B0F19"/>
+        <LinearGradientBrush x:Key="ThemeWindowBackgroundBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#0B0F19" Offset="0.0"/>
+            <GradientStop Color="#0B0F19" Offset="0.45"/>
+            <GradientStop Color="#000000" Offset="0.70"/>
+            <GradientStop Color="#000000" Offset="1.0"/>
+        </LinearGradientBrush>
         <SolidColorBrush x:Key="ThemeCardBackgroundBrush" Color="#151E2E"/>
         <SolidColorBrush x:Key="ThemeCardBorderBrush" Color="#26354A"/>
         <SolidColorBrush x:Key="ThemeInnerPanelBackgroundBrush" Color="#0B1120"/>
