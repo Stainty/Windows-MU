@@ -6,7 +6,7 @@
         Width="560"
         WindowStartupLocation="CenterScreen"
         ResizeMode="NoResize"
-        Background="#0B0F19"
+        Background="{DynamicResource ThemeWindowBackgroundBrush}"
         Foreground="#F8FAFC"
         FontFamily="Segoe UI, sans-serif">
 
@@ -20,8 +20,8 @@
 
     <Window.Resources>
         <Style x:Key="CardStyle" TargetType="Border">
-            <Setter Property="Background" Value="#151E2E"/>
-            <Setter Property="BorderBrush" Value="#26354A"/>
+            <Setter Property="Background" Value="{DynamicResource ThemeCardBackgroundBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ThemeCardBorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="10"/>
             <Setter Property="Padding" Value="16,14"/>
@@ -233,7 +233,7 @@
             </Grid.RowDefinitions>
 
             <!-- Custom Title Bar -->
-            <Border Grid.Row="0" Background="#0B0F19" BorderBrush="#1E293B" BorderThickness="0,0,0,1">
+            <Border Grid.Row="0" Background="Transparent" BorderBrush="#1E293B" BorderThickness="0,0,0,1">
                 <DockPanel>
                     <TextBlock Text="Настройки FastFolders" Foreground="#E2E8F0" FontSize="12.5" FontWeight="SemiBold"
                                VerticalAlignment="Center" Margin="16,0,0,0"/>
@@ -248,7 +248,7 @@
                     <StackPanel>
                         <TextBlock Text="Библиотека и хранилище" Style="{StaticResource SectionTitleStyle}"/>
                         <TextBlock Text="Текущее расположение библиотеки:" Foreground="#94A3B8" FontSize="11"/>
-                        <Border Background="#0B1120" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,6,0,10">
+                        <Border Background="{DynamicResource ThemeInnerPanelBackgroundBrush}" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,6,0,10">
                             <TextBlock x:Name="TxtCurrentPath" Text="Не выбрано" Foreground="#38BDF8" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap"/>
                         </Border>
 

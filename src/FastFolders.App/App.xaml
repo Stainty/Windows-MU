@@ -4,6 +4,30 @@
              xmlns:local="clr-namespace:FastFolders.App"
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
-         
+        <LinearGradientBrush x:Key="ThemeWindowBackgroundBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#0B0F19" Offset="0.0"/>
+            <GradientStop Color="#0B0F19" Offset="0.20"/>
+            <GradientStop Color="#070A12" Offset="0.60"/>
+            <GradientStop Color="#04060B" Offset="0.90"/>
+            <GradientStop Color="#04060B" Offset="1.0"/>
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="ThemeCardBackgroundBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#151E2E" Offset="0.0"/>
+            <GradientStop Color="#151E2E" Offset="0.25"/>
+            <GradientStop Color="#101725" Offset="0.65"/>
+            <GradientStop Color="#0B101B" Offset="0.95"/>
+            <GradientStop Color="#0B101B" Offset="1.0"/>
+        </LinearGradientBrush>
+
+        <SolidColorBrush x:Key="ThemeCardBorderBrush" Color="#26354A"/>
+
+        <LinearGradientBrush x:Key="ThemeInnerPanelBackgroundBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#0B1120" Offset="0.0"/>
+            <GradientStop Color="#0B1120" Offset="0.25"/>
+            <GradientStop Color="#080D1A" Offset="0.65"/>
+            <GradientStop Color="#060913" Offset="0.95"/>
+            <GradientStop Color="#060913" Offset="1.0"/>
+        </LinearGradientBrush>
     </Application.Resources>
 </Application>

@@ -6,7 +6,7 @@
         Width="540"
         WindowStartupLocation="CenterScreen"
         ResizeMode="NoResize"
-        Background="#1E1E1E">
+        Background="{DynamicResource ThemeWindowBackgroundBrush}">
     <Grid Margin="24">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -38,7 +38,7 @@
         </StackPanel>
 
         <!-- Description Note -->
-        <Border Grid.Row="2" Background="#252526" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,16">
+        <Border Grid.Row="2" Background="{DynamicResource ThemeCardBackgroundBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,16">
             <StackPanel>
                 <TextBlock Text="Что будет создано внутри:" Foreground="#4EC9B0" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,4"/>
                 <TextBlock Text="• Objects/ — оригиналы перемещенных файлов и папок&#x0a;• Shortcuts/ — Windows-ярлыки (.lnk)&#x0a;• database.sqlite — локальная база данных каталога&#x0a;• Logs/ и Cache/ — журнал операций и иконки" 
