@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipes;
 using System.Text.Json;
@@ -11,6 +12,13 @@ namespace FastFolders.Core.IPC
     {
         public string Command { get; set; } = "";
         public string Payload { get; set; } = "";
+    }
+
+    public class ImportIpcPayload
+    {
+        public string ContainerPath { get; set; } = "";
+        public List<string> Files { get; set; } = new();
+        public bool CopyOnly { get; set; } = false;
     }
 
     public static class IpcProtocol
@@ -35,9 +43,10 @@ namespace FastFolders.Core.IPC
         {
             while (!token.IsCancellationRequested)
             {
+                NamedPipeServerStream? server = null;
                 try
                 {
-                    using var server = new NamedPipeServerStream(
+                    server = new NamedPipeServerStream(
                         IpcProtocol.PipeName,
                         PipeDirection.In,
                         NamedPipeServerStream.MaxAllowedServerInstances,
@@ -46,34 +55,44 @@ namespace FastFolders.Core.IPC
 
                     await server.WaitForConnectionAsync(token);
 
-                    using var reader = new StreamReader(server);
-                    string? line = await reader.ReadLineAsync(token);
+                    var accepted = server;
+                    server = null; // Ownership transferred to client task
+                    _ = Task.Run(() => HandleClientAsync(accepted, token), token);
+                }
+                catch (OperationCanceledException)
+                {
+                    server?.Dispose();
+                    break;
+                }
+                catch
+                {
+                    server?.Dispose();
+                    if (token.IsCancellationRequested) break;
+                    await Task.Delay(50, token);
+                }
+            }
+        }
 
+        private async Task HandleClientAsync(NamedPipeServerStream server, CancellationToken token)
+        {
+            using (server)
+            using (var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                timeoutCts.CancelAfter(3000);
+                try
+                {
+                    using var reader = new StreamReader(server);
+                    string? line = await reader.ReadLineAsync(timeoutCts.Token);
                     if (!string.IsNullOrEmpty(line))
                     {
                         var msg = JsonSerializer.Deserialize<IpcMessage>(line);
                         if (msg != null)
                         {
-                            _ = Task.Run(() =>
-                            {
-                                try
-                                {
-                                    MessageReceived?.Invoke(msg);
-                                }
-                                catch { }
-                            });
+                            MessageReceived?.Invoke(msg);
                         }
                     }
                 }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-                catch
-                {
-                    if (token.IsCancellationRequested) break;
-                    await Task.Delay(50, token);
-                }
+                catch { }
             }
         }
 

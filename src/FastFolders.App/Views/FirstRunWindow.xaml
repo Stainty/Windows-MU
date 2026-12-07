@@ -4,54 +4,167 @@
         Title="Настройка FastFolders" 
         Icon="pack://application:,,,/Assets/app.ico"
         SizeToContent="Height"
-        Width="540"
+        Width="560"
         WindowStartupLocation="CenterScreen"
         ResizeMode="NoResize"
-        Background="{DynamicResource ThemeWindowBackgroundBrush}">
-    <Grid Margin="24">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+        Background="{DynamicResource ThemeWindowBackgroundBrush}"
+        Foreground="#F8FAFC"
+        FontFamily="Segoe UI, sans-serif">
 
-        <!-- Header -->
-        <StackPanel Grid.Row="0" Margin="0,0,0,16">
-            <TextBlock Text="Добро пожаловать в FastFolders" Foreground="#FFFFFF" FontSize="20" FontWeight="Bold"/>
-            <TextBlock Text="Перед началом работы выберите расположение для хранения библиотеки FastFolders." 
-                       Foreground="#AAAAAA" FontSize="13" TextWrapping="Wrap" Margin="0,6,0,0"/>
-        </StackPanel>
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="36"
+                      ResizeBorderThickness="0"
+                      CornerRadius="0"
+                      GlassFrameThickness="0"
+                      UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
 
-        <!-- Path selection -->
-        <StackPanel Grid.Row="1" Margin="0,0,0,16">
-            <TextBlock Text="Расположение библиотеки:" Foreground="#DDDDDD" FontSize="12" Margin="0,0,0,6"/>
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <TextBox x:Name="TxtPath" Height="32" VerticalContentAlignment="Center" Padding="8,0"
-                         Background="#252526" Foreground="#FFFFFF" BorderBrush="#3E3E42" BorderThickness="1"/>
-                <Button Grid.Column="1" Content="Обзор..." Click="BtnBrowse_Click" Margin="8,0,0,0" Padding="14,0" Height="32"
-                        Background="#3E3E42" Foreground="#FFFFFF" BorderThickness="0"/>
+    <Window.Resources>
+        <Style x:Key="CloseCaptionButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="44"/>
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#94A3B8"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#EF4444"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#DC2626"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="Button">
+            <Setter Property="Background" Value="#1E293B"/>
+            <Setter Property="Foreground" Value="#F8FAFC"/>
+            <Setter Property="BorderBrush" Value="#475569"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="MinHeight" Value="32"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#283548"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#64748B"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#162032"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="#2563EB"/>
+            <Setter Property="BorderBrush" Value="#3B82F6"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#1D4ED8"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#1E40AF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border BorderBrush="#1E293B" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="36"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Custom Title Bar -->
+            <Border Grid.Row="0" Background="Transparent" BorderBrush="#1E293B" BorderThickness="0,0,0,1">
+                <DockPanel>
+                    <Image Source="pack://application:,,,/Assets/icon.png" Width="16" Height="16" Margin="14,0,8,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <TextBlock Text="Настройка FastFolders" Foreground="#E2E8F0" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <Button Content="✕" Style="{StaticResource CloseCaptionButtonStyle}" HorizontalAlignment="Right" Click="BtnCancel_Click"/>
+                </DockPanel>
+            </Border>
+
+            <Grid Grid.Row="1" Margin="18,16,18,18">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Header -->
+                <StackPanel Grid.Row="0" Margin="0,0,0,16">
+                    <TextBlock Text="Добро пожаловать в FastFolders" Foreground="#F8FAFC" FontSize="19" FontWeight="Bold"/>
+                    <TextBlock Text="Перед началом работы выберите расположение для хранения библиотеки FastFolders." 
+                               Foreground="#94A3B8" FontSize="12.5" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                </StackPanel>
+
+                <!-- Path selection -->
+                <Border Grid.Row="1" Background="{DynamicResource ThemeCardBackgroundBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="16,14" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Расположение библиотеки:" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,0,6"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="TxtPath" Height="32" VerticalContentAlignment="Center" Padding="10,0"
+                                     Background="#0B1120" Foreground="#F8FAFC" CaretBrush="#38BDF8" BorderBrush="#334155" BorderThickness="1"/>
+                            <Button Grid.Column="1" Content="Обзор..." Click="BtnBrowse_Click" Margin="8,0,0,0"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Description Note -->
+                <Border Grid.Row="2" Background="{DynamicResource ThemeCardBackgroundBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="16,14" Margin="0,0,0,16">
+                    <StackPanel>
+                        <TextBlock Text="Что будет создано внутри:" Foreground="#38BDF8" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,6"/>
+                        <TextBlock Text="• Objects/ — оригиналы перемещенных файлов и папок&#x0a;• Shortcuts/ — Windows-ярлыки (.lnk)&#x0a;• database.sqlite — локальная база данных каталога&#x0a;• Logs/ и Cache/ — журнал операций и иконки" 
+                                   Foreground="#94A3B8" FontSize="11.5" LineHeight="18"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Action Buttons -->
+                <DockPanel Grid.Row="3" Margin="0,4,0,0">
+                    <Button Content="Выход" Click="BtnCancel_Click"/>
+                    <Button Content="Создать библиотеку и продолжить" Style="{StaticResource PrimaryButtonStyle}" Click="BtnContinue_Click" HorizontalAlignment="Right"/>
+                </DockPanel>
             </Grid>
-        </StackPanel>
-
-        <!-- Description Note -->
-        <Border Grid.Row="2" Background="{DynamicResource ThemeCardBackgroundBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,16">
-            <StackPanel>
-                <TextBlock Text="Что будет создано внутри:" Foreground="#4EC9B0" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,4"/>
-                <TextBlock Text="• Objects/ — оригиналы перемещенных файлов и папок&#x0a;• Shortcuts/ — Windows-ярлыки (.lnk)&#x0a;• database.sqlite — локальная база данных каталога&#x0a;• Logs/ и Cache/ — журнал операций и иконки" 
-                           Foreground="#888888" FontSize="11" LineHeight="16"/>
-            </StackPanel>
-        </Border>
-
-        <!-- Action Buttons -->
-        <DockPanel Grid.Row="3" Margin="0,4,0,0">
-            <Button Content="Выход" Click="BtnCancel_Click" Padding="14,6" Background="Transparent" Foreground="#888888" BorderThickness="0"/>
-            <Button Content="Создать библиотеку и продолжить" Click="BtnContinue_Click" HorizontalAlignment="Right" Padding="16,8"
-                    Background="#0E639C" Foreground="#FFFFFF" FontWeight="SemiBold" BorderThickness="0"/>
-        </DockPanel>
-    </Grid>
+        </Grid>
+    </Border>
 </Window>

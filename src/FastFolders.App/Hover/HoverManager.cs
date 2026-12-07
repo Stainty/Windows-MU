@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
@@ -29,7 +31,14 @@ namespace FastFolders.App.Hover
         private bool _isPanelShown = false;
         private int _hoverFadeDurationMs = 0;
         private int _ticksSinceRefresh = 0;
+        private int _isRefreshingDesktop = 0;
         private static readonly Dictionary<string, (long Ticks, BitmapSource? Icon)> _iconCache = new(StringComparer.OrdinalIgnoreCase);
+
+        [DllImport("user32.dll")]
+        static extern short GetAsyncKeyState(int vKey);
+
+        const int VK_LBUTTON = 0x01;
+        const int VK_RBUTTON = 0x02;
 
         [DllImport("user32.dll")]
         static extern bool GetCursorPos(out POINT lpPoint);
@@ -150,18 +159,31 @@ namespace FastFolders.App.Hover
 
         public void RefreshDesktopFolders()
         {
-            try
+            if (Interlocked.CompareExchange(ref _isRefreshingDesktop, 1, 0) != 0)
             {
-                _desktopFastFolders = DesktopHelper.GetFastFoldersOnDesktop();
-                if (_desktopFastFolders.Count > 0)
+                return;
+            }
+
+            Task.Run(() =>
+            {
+                try
                 {
-                    _library.Log($"[HoverManager] FastFolders на рабочем столе: {_desktopFastFolders.Count} (первый: '{_desktopFastFolders[0].Name}')");
+                    var list = DesktopHelper.GetFastFoldersOnDesktop();
+                    _desktopFastFolders = list;
+                    if (list.Count > 0)
+                    {
+                        _library.Log($"[HoverManager] FastFolders на рабочем столе: {list.Count} (первый: '{list[0].Name}')");
+                    }
                 }
-            }
-            catch (Exception ex)
-            {
-                _library.Log($"[HoverManager] Ошибка сканирования рабочего стола: {ex.Message}");
-            }
+                catch (Exception ex)
+                {
+                    _library.Log($"[HoverManager] Ошибка сканирования рабочего стола: {ex.Message}");
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _isRefreshingDesktop, 0);
+                }
+            });
         }
 
         private bool IsForegroundFullscreenOnCursorMonitor(POINT pt)
@@ -271,6 +293,14 @@ namespace FastFolders.App.Hover
                 return;
             }
 
+            // Do not open hover panel while user is dragging or drawing a selection box on the desktop
+            if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0 || (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0)
+            {
+                _hoveredItem = null;
+                _hoverStartTime = DateTime.MinValue;
+                return;
+            }
+
             // If another window (Explorer, Game, Browser, etc.) is covering the desktop at this point,
             // or if a fullscreen app is active on this monitor, do not trigger hover!
             if (!IsCursorDirectlyOverDesktop(pt))
@@ -328,16 +358,21 @@ namespace FastFolders.App.Hover
 
                 var dbItems = _library.Database.GetItemsByFolderId(desc.FolderId);
                 var viewModels = new List<FolderItemViewModel>();
-                bool prunedAny = false;
 
                 foreach (var item in dbItems)
                 {
                     string targetPath = _library.GetItemFullPath(item);
-                    if (!File.Exists(targetPath) && !Directory.Exists(targetPath))
+                    bool exists = !string.IsNullOrEmpty(targetPath) && (File.Exists(targetPath) || Directory.Exists(targetPath));
+                    if (!exists)
                     {
-                        _library.Database.DeleteItem(item.Id);
-                        prunedAny = true;
-                        continue;
+                        if (!item.IsMissing)
+                        {
+                            _library.Database.SetItemMissing(item.Id, true);
+                        }
+                    }
+                    else if (item.IsMissing)
+                    {
+                        _library.Database.SetItemMissing(item.Id, false);
                     }
 
                     viewModels.Add(new FolderItemViewModel
@@ -346,13 +381,9 @@ namespace FastFolders.App.Hover
                         DisplayName = item.DisplayName,
                         TargetPath = targetPath,
                         Kind = item.Kind,
-                        IconSource = ExtractSystemIcon(targetPath)
+                        IsMissing = !exists,
+                        IconSource = exists ? ExtractSystemIcon(targetPath) : null
                     });
-                }
-
-                if (prunedAny)
-                {
-                    OnPanelFolderContentsChanged(desc.FolderId);
                 }
 
                 _library.Log($"[HoverManager] Открытие hover-панели для '{folderName}' ({iconInfo.FullPath}), элементов: {viewModels.Count}");

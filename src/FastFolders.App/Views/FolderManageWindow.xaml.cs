@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Interop;
 using FastFolders.Core.Lifecycle;
 using FastFolders.Core.Models;
@@ -9,6 +12,19 @@ using FastFolders.Core.Storage;
 
 namespace FastFolders.App.Views
 {
+    public class ManageItemViewModel
+    {
+        public ItemModel Model { get; set; } = new();
+        public string DisplayName => Model.DisplayName;
+        public string KindDisplay => Model.Kind switch
+        {
+            ItemKind.StoredFile => Model.IsMissing ? "Файл (недоступен)" : "Файл",
+            ItemKind.StoredDirectory => Model.IsMissing ? "Папка (недоступна)" : "Папка",
+            ItemKind.Shortcut => Model.IsMissing ? "Ярлык (недоступен)" : "Ярлык",
+            _ => Model.Kind.ToString()
+        };
+    }
+
     public partial class FolderManageWindow : Window
     {
         private string _filePath;
@@ -40,6 +56,9 @@ namespace FastFolders.App.Views
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern void SHChangeNotify(int wEventId, uint uFlags, string? dwItem1, string? dwItem2);
 
         public FolderManageWindow(string filePath, LibraryManager library)
         {
@@ -105,9 +124,12 @@ namespace FastFolders.App.Views
                 }
 
                 // Load items
-                var items = _library.Database.GetItemsByFolderId(_folder.Id);
+                var items = _library.Database.GetItemsByFolderId(_folder.Id)
+                    .Select(i => new ManageItemViewModel { Model = i })
+                    .ToList();
                 ListItems.ItemsSource = items;
-                TxtEmptyHint.Visibility = (items == null || items.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
+                TxtEmptyHint.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+                BtnDeleteItem.IsEnabled = false;
             }
             finally
             {
@@ -120,10 +142,19 @@ namespace FastFolders.App.Views
             string newName = TxtFolderName.Text.Trim();
             if (string.IsNullOrWhiteSpace(newName) || _folder == null) return;
 
+            if (newName == "." || newName == ".." ||
+                newName.Contains('\\') || newName.Contains('/') || newName.Contains("..") ||
+                newName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            {
+                UiDialogs.ShowWarning(this, "Имя содержит недопустимые символы для имени файла Windows.", "Недопустимое имя");
+                return;
+            }
+
+            string oldPath = _filePath;
             string dir = Path.GetDirectoryName(_filePath)!;
             string newPath = Path.Combine(dir, $"{newName}.ffolder");
 
-            if (string.Equals(_filePath, newPath, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(oldPath, newPath, StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }
@@ -136,11 +167,15 @@ namespace FastFolders.App.Views
 
             try
             {
-                File.Move(_filePath, newPath);
+                File.Move(oldPath, newPath);
                 _filePath = newPath;
 
                 _folder.DisplayName = newName;
                 _library.Database.UpdateFolderDisplayName(_folder.Id, newName);
+
+                // Notify Windows Shell about item rename so the old icon does not linger as a ghost
+                SHChangeNotify(0x00020000 /* SHCNE_RENAMEITEM */, 0x0005 /* SHCNF_PATHW */, oldPath, newPath);
+                UpdateDynamicIcon();
 
                 TxtTitle.Text = $"FastFolder: {newName}";
                 UiDialogs.ShowInfo(this, $"FastFolder успешно переименован в \"{newName}\"!", "Переименование");
@@ -259,6 +294,29 @@ namespace FastFolders.App.Views
             }
         }
 
+        private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape)
+            {
+                Close();
+                e.Handled = true;
+            }
+        }
+
+        private void TxtFolderName_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                BtnRename_Click(sender, e);
+                e.Handled = true;
+            }
+        }
+
+        private void ListItems_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            BtnDeleteItem.IsEnabled = ListItems.SelectedItem != null;
+        }
+
         private void BtnClose_Click(object sender, RoutedEventArgs e)
         {
             Close();
@@ -284,7 +342,8 @@ namespace FastFolders.App.Views
 
         private void BtnDeleteItem_Click(object sender, RoutedEventArgs e)
         {
-            if (_folder == null || ListItems.SelectedItem is not ItemModel selectedItem) return;
+            if (_folder == null || ListItems.SelectedItem is not ManageItemViewModel vm) return;
+            var selectedItem = vm.Model;
 
             bool confirmDelete = UiDialogs.Confirm(
                 this,
@@ -308,9 +367,12 @@ namespace FastFolders.App.Views
         private void RefreshItemsList()
         {
             if (_folder == null) return;
-            var items = _library.Database.GetItemsByFolderId(_folder.Id);
+            var items = _library.Database.GetItemsByFolderId(_folder.Id)
+                .Select(i => new ManageItemViewModel { Model = i })
+                .ToList();
             ListItems.ItemsSource = items;
-            TxtEmptyHint.Visibility = (items == null || items.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
+            TxtEmptyHint.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            BtnDeleteItem.IsEnabled = false;
         }
 
         private void UpdateDynamicIcon()

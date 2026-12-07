@@ -80,6 +80,11 @@ namespace FastFolders.Core.Storage
                 try
                 {
                     if (!File.Exists(path)) return true;
+                    var attrs = File.GetAttributes(path);
+                    if ((attrs & FileAttributes.ReadOnly) != 0)
+                    {
+                        File.SetAttributes(path, attrs & ~FileAttributes.ReadOnly);
+                    }
                     File.Delete(path);
                     return true;
                 }
@@ -125,16 +130,44 @@ namespace FastFolders.Core.Storage
                 {
                     _library.Log($"[Recovery] Найдена незавершенная операция {op.Id} ({op.Type}): {op.SourcePath} -> {op.DestinationPath}");
 
-                    // Clean up partially copied destination if not in DB
+                    // Clean up partially copied destination only if the original source still exists
                     if (!string.IsNullOrEmpty(op.DestinationPath))
                     {
-                        if (File.Exists(op.DestinationPath))
+                        bool sourceStillExists = !string.IsNullOrEmpty(op.SourcePath) &&
+                            (File.Exists(op.SourcePath) || Directory.Exists(op.SourcePath));
+
+                        if (Directory.Exists(op.DestinationPath) && !sourceStillExists && !string.IsNullOrEmpty(op.SourcePath))
                         {
-                            try { File.Delete(op.DestinationPath); } catch { }
+                            // Source was already moved to DestinationPath (e.g. same-volume Directory.Move before crash).
+                            // Restore it back to SourcePath instead of deleting user data!
+                            try
+                            {
+                                string? srcParent = Path.GetDirectoryName(op.SourcePath);
+                                if (!string.IsNullOrEmpty(srcParent) && Directory.Exists(srcParent))
+                                {
+                                    Directory.Move(op.DestinationPath, op.SourcePath);
+                                    _library.Log($"[Recovery] Восстановлена папка '{op.DestinationPath}' -> '{op.SourcePath}'");
+                                }
+                                else
+                                {
+                                    _library.Log($"[Recovery] Исходный путь недоступен, сохраняем '{op.DestinationPath}' от удаления.");
+                                }
+                            }
+                            catch (Exception restoreEx)
+                            {
+                                _library.Log($"[Recovery] Не удалось вернуть папку '{op.DestinationPath}': {restoreEx.Message}");
+                            }
                         }
-                        else if (Directory.Exists(op.DestinationPath))
+                        else if (sourceStillExists)
                         {
-                            try { Directory.Delete(op.DestinationPath, true); } catch { }
+                            if (File.Exists(op.DestinationPath))
+                            {
+                                try { File.Delete(op.DestinationPath); } catch { }
+                            }
+                            else if (Directory.Exists(op.DestinationPath))
+                            {
+                                try { Directory.Delete(op.DestinationPath, true); } catch { }
+                            }
                         }
                     }
 
@@ -161,19 +194,19 @@ namespace FastFolders.Core.Storage
             }
         }
 
-        public List<ImportResult> ImportPaths(string folderId, IEnumerable<string> sourcePaths, Func<string, bool>? onPromptExecutable = null)
+        public List<ImportResult> ImportPaths(string folderId, IEnumerable<string> sourcePaths, Func<string, bool>? onPromptExecutable = null, bool keepOriginal = false)
         {
             var results = new List<ImportResult>();
 
             foreach (var path in sourcePaths)
             {
-                results.Add(ImportSinglePath(folderId, path, onPromptExecutable));
+                results.Add(ImportSinglePath(folderId, path, onPromptExecutable, keepOriginal));
             }
 
             return results;
         }
 
-        public ImportResult ImportSinglePath(string folderId, string sourcePath, Func<string, bool>? onPromptExecutable = null)
+        public ImportResult ImportSinglePath(string folderId, string sourcePath, Func<string, bool>? onPromptExecutable = null, bool keepOriginal = false)
         {
             sourcePath = sourcePath.Trim().Trim('"');
 
@@ -202,11 +235,11 @@ namespace FastFolders.Core.Storage
 
             if (isLnk)
             {
-                return ImportShortcut(folderId, itemGuid, sourcePath, fileName, displayName, nextOrder);
+                return ImportShortcut(folderId, itemGuid, sourcePath, fileName, displayName, nextOrder, keepOriginal);
             }
             else if (isDir)
             {
-                return ImportDirectory(folderId, itemGuid, sourcePath, fileName, displayName, nextOrder);
+                return ImportDirectory(folderId, itemGuid, sourcePath, fileName, displayName, nextOrder, keepOriginal);
             }
             else
             {
@@ -225,7 +258,7 @@ namespace FastFolders.Core.Storage
                     }
                 }
 
-                return ImportFile(folderId, itemGuid, sourcePath, fileName, displayName, nextOrder);
+                return ImportFile(folderId, itemGuid, sourcePath, fileName, displayName, nextOrder, keepOriginal);
             }
         }
 
@@ -272,7 +305,7 @@ namespace FastFolders.Core.Storage
             }
         }
 
-        private ImportResult ImportShortcut(string folderId, string itemGuid, string sourcePath, string fileName, string displayName, int orderIndex)
+        private ImportResult ImportShortcut(string folderId, string itemGuid, string sourcePath, string fileName, string displayName, int orderIndex, bool keepOriginal)
         {
             var op = new OperationModel
             {
@@ -314,13 +347,16 @@ namespace FastFolders.Core.Storage
                 _library.Database.InsertItem(item);
                 _library.Database.UpdateOperationStatus(op.Id, OperationStatus.Completed);
 
-                // Safe move: delete original .lnk file now that library record is committed
-                bool deleted = SafeDeleteSourceFile(sourcePath);
-                if (!deleted)
+                if (!keepOriginal)
                 {
-                    _library.Log($"[Import] Не удалось удалить исходный ярлык '{sourcePath}'");
+                    // Safe move: delete original .lnk file now that library record is committed
+                    bool deleted = SafeDeleteSourceFile(sourcePath);
+                    if (!deleted)
+                    {
+                        _library.Log($"[Import] Не удалось удалить исходный ярлык '{sourcePath}'");
+                    }
+                    NotifyShellDeleted(sourcePath, isDir: false);
                 }
-                NotifyShellDeleted(sourcePath, isDir: false);
 
                 _library.Log($"[Import] Ярлык успешно импортирован: '{displayName}' -> {relPath}");
 
@@ -348,7 +384,7 @@ namespace FastFolders.Core.Storage
             }
         }
 
-        private ImportResult ImportFile(string folderId, string itemGuid, string sourcePath, string fileName, string displayName, int orderIndex)
+        private ImportResult ImportFile(string folderId, string itemGuid, string sourcePath, string fileName, string displayName, int orderIndex, bool keepOriginal)
         {
             var op = new OperationModel
             {
@@ -393,13 +429,16 @@ namespace FastFolders.Core.Storage
                 _library.Database.InsertItem(item);
                 _library.Database.UpdateOperationStatus(op.Id, OperationStatus.Completed);
 
-                // Safe move: delete original file now that it is secured in the library and database
-                bool deleted = SafeDeleteSourceFile(sourcePath);
-                if (!deleted)
+                if (!keepOriginal)
                 {
-                    _library.Log($"[Import] Не удалось удалить оригинал '{sourcePath}'");
+                    // Safe move: delete original file now that it is secured in the library and database
+                    bool deleted = SafeDeleteSourceFile(sourcePath);
+                    if (!deleted)
+                    {
+                        _library.Log($"[Import] Не удалось удалить оригинал '{sourcePath}'");
+                    }
+                    NotifyShellDeleted(sourcePath, isDir: false);
                 }
-                NotifyShellDeleted(sourcePath, isDir: false);
 
                 _library.Log($"[Import] Файл успешно импортирован: '{displayName}' -> {relPath}");
 
@@ -427,7 +466,7 @@ namespace FastFolders.Core.Storage
             }
         }
 
-        private ImportResult ImportDirectory(string folderId, string itemGuid, string sourcePath, string dirName, string displayName, int orderIndex)
+        private ImportResult ImportDirectory(string folderId, string itemGuid, string sourcePath, string dirName, string displayName, int orderIndex, bool keepOriginal)
         {
             var op = new OperationModel
             {
@@ -451,8 +490,8 @@ namespace FastFolders.Core.Storage
                 string sourceRoot = Path.GetPathRoot(sourcePath) ?? "";
                 string destRoot = Path.GetPathRoot(destFullPath) ?? "";
 
-                // If on the same volume, perform atomic directory move
-                if (string.Equals(sourceRoot, destRoot, StringComparison.OrdinalIgnoreCase))
+                // If moving on the same volume, perform atomic directory move
+                if (!keepOriginal && string.Equals(sourceRoot, destRoot, StringComparison.OrdinalIgnoreCase))
                 {
                     try
                     {
@@ -485,8 +524,8 @@ namespace FastFolders.Core.Storage
                 _library.Database.InsertItem(item);
                 _library.Database.UpdateOperationStatus(op.Id, OperationStatus.Completed);
 
-                // If copied, clean up source directory safely with retries
-                if (!movedDirectly && Directory.Exists(sourcePath))
+                // If copied in move mode, clean up source directory safely with retries
+                if (!keepOriginal && !movedDirectly && Directory.Exists(sourcePath))
                 {
                     bool deleted = SafeDeleteSourceDirectory(sourcePath);
                     if (!deleted)
@@ -522,6 +561,22 @@ namespace FastFolders.Core.Storage
             }
         }
 
+        private static void ClearReadOnlyAttributes(string dirPath)
+        {
+            foreach (string file in Directory.GetFiles(dirPath, "*", SearchOption.AllDirectories))
+            {
+                try
+                {
+                    var attrs = File.GetAttributes(file);
+                    if ((attrs & FileAttributes.ReadOnly) != 0)
+                    {
+                        File.SetAttributes(file, attrs & ~FileAttributes.ReadOnly);
+                    }
+                }
+                catch { }
+            }
+        }
+
         private static bool SafeDeleteSourceDirectory(string path)
         {
             for (int i = 0; i < 5; i++)
@@ -529,6 +584,7 @@ namespace FastFolders.Core.Storage
                 try
                 {
                     if (!Directory.Exists(path)) return true;
+                    ClearReadOnlyAttributes(path);
                     Directory.Delete(path, true);
                     return true;
                 }
@@ -587,7 +643,12 @@ namespace FastFolders.Core.Storage
 
             foreach (string subDir in Directory.GetDirectories(sourceDir))
             {
-                string destSubDir = Path.Combine(destinationDir, Path.GetFileName(subDir));
+                var info = new DirectoryInfo(subDir);
+                if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    continue;
+                }
+                string destSubDir = Path.Combine(destinationDir, info.Name);
                 CopyDirectoryRecursive(subDir, destSubDir);
             }
         }

@@ -49,7 +49,9 @@ namespace FastFolders.App.Tray
             try
             {
                 _notifyIcon.Visible = false;
+                var oldIcon = _notifyIcon.Icon;
                 _notifyIcon.Icon = LoadAppIcon();
+                oldIcon?.Dispose();
                 _notifyIcon.Visible = true;
             }
             catch { }

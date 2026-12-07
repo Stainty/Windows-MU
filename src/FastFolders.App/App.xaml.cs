@@ -122,65 +122,10 @@ namespace FastFolders.App
             ConfigManager.SyncAutoStart(config.StartWithWindows, config.UseTaskSchedulerAutoStart);
 
             // 5. Start Desktop Watcher
-            _desktopWatcher = new DesktopWatcher(_library);
-            _desktopWatcher.FolderCreatedOrInitialized += (id, p) =>
-            {
-                Dispatcher.InvokeAsync(() =>
-                {
-                    _hoverManager?.RefreshDesktopFolders();
-                    UpdateFolderIcon(id, p);
-                });
-            };
-            _desktopWatcher.FolderRenamed += (id, n) =>
-            {
-                Dispatcher.InvokeAsync(() =>
-                {
-                    _hoverManager?.RefreshDesktopFolders();
-                    UpdateFolderIcon(id);
-                });
-            };
-            _desktopWatcher.FolderDeleted += (id) =>
-            {
-                Dispatcher.InvokeAsync(() =>
-                {
-                    _hoverManager?.RefreshDesktopFolders();
-                    try
-                    {
-                        string ico = Path.Combine(
-                            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                            "FastFolders", "Cache", "Icons", $"{id}.ico");
-                        if (File.Exists(ico)) File.Delete(ico);
-                    }
-                    catch { }
-                });
-            };
-            _desktopWatcher.FolderDeletedWithItems += (id, folderName, items) =>
-            {
-                Dispatcher.InvokeAsync(() =>
-                {
-                    if (_library == null) return;
-                    bool deleteFilesToo = UiDialogs.Confirm(
-                        null,
-                        $"FastFolder \"{folderName}\" удалён, но внутри находилось элементов: {items.Count}.\n\n" +
-                        "Удалить также эти файлы из библиотеки FastFolders (в Корзину Windows)?\n\n" +
-                        "• Да — удалить файлы в Корзину\n" +
-                        "• Нет — оставить файлы в библиотеке",
-                        "Удаление содержимого FastFolder");
-
-                    if (deleteFilesToo)
-                    {
-                        foreach (var item in items)
-                        {
-                            _library.Storage.DeleteItemSafely(item, out _);
-                        }
-                        _library.CleanupEmptyStorageDirectories();
-                    }
-                });
-            };
-            _desktopWatcher.Start();
+            StartDesktopWatcher();
 
             // 6. Start Hover Manager for Desktop Panels
-            _hoverManager = new FastFolders.App.Hover.HoverManager(_library, _desktopWatcher);
+            _hoverManager = new FastFolders.App.Hover.HoverManager(_library, _desktopWatcher!);
             _hoverManager.Start();
 
             InitializeAllDesktopFolderIcons();
@@ -250,53 +195,155 @@ namespace FastFolders.App
             }
             else if (command == "IMPORT")
             {
+                try
+                {
+                    var importPayload = System.Text.Json.JsonSerializer.Deserialize<ImportIpcPayload>(path);
+                    if (importPayload != null && !string.IsNullOrWhiteSpace(importPayload.ContainerPath) && importPayload.Files.Count > 0)
+                    {
+                        ImportFilesIntoContainer(importPayload.ContainerPath.Trim().Trim('"'), importPayload.Files, importPayload.CopyOnly);
+                        return;
+                    }
+                }
+                catch { }
+
                 var parts = path.Split('|');
                 if (parts.Length >= 2)
                 {
                     string containerPath = parts[0].Trim().Trim('"');
                     var filesToImport = parts.Skip(1).Where(f => !string.IsNullOrWhiteSpace(f)).ToList();
-                    ImportFilesIntoContainer(containerPath, filesToImport);
+                    ImportFilesIntoContainer(containerPath, filesToImport, copyOnly: false);
                 }
             }
         }
 
-        private void ImportFilesIntoContainer(string containerPath, List<string> files)
+        private void StartDesktopWatcher()
         {
-            if (_library == null || !File.Exists(containerPath)) return;
+            if (_library == null) return;
+            _desktopWatcher?.Dispose();
+            _desktopWatcher = new DesktopWatcher(_library);
+            _desktopWatcher.FolderCreatedOrInitialized += (id, p) =>
+            {
+                Dispatcher.InvokeAsync(() =>
+                {
+                    _hoverManager?.RefreshDesktopFolders();
+                    UpdateFolderIcon(id, p);
+                });
+            };
+            _desktopWatcher.FolderRenamed += (id, n) =>
+            {
+                Dispatcher.InvokeAsync(() =>
+                {
+                    _hoverManager?.RefreshDesktopFolders();
+                    string desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+                    UpdateFolderIcon(id, Path.Combine(desktopDir, $"{n}.ffolder"));
+                });
+            };
+            _desktopWatcher.FolderDeleted += (id) =>
+            {
+                Dispatcher.InvokeAsync(() =>
+                {
+                    _hoverManager?.RefreshDesktopFolders();
+                    try
+                    {
+                        string ico = Path.Combine(
+                            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                            "FastFolders", "Cache", "Icons", $"{id}.ico");
+                        if (File.Exists(ico)) File.Delete(ico);
+                    }
+                    catch { }
+                });
+            };
+            _desktopWatcher.FolderDeletedWithItems += (id, folderName, items) =>
+            {
+                Dispatcher.InvokeAsync(() =>
+                {
+                    if (_library == null) return;
+                    bool deleteFiles = UiDialogs.Confirm(
+                        null,
+                        $"FastFolder \"{folderName}\" удалён, но внутри находилось элементов: {items.Count}.\n\n" +
+                        "Удалить также эти файлы из библиотеки FastFolders (в Корзину Windows)?\n\n" +
+                        "• Да — удалить файлы в Корзину\n" +
+                        "• Нет — оставить файлы в библиотеке",
+                        "Удаление содержимого FastFolder",
+                        defaultNo: true);
+
+                    if (deleteFiles)
+                    {
+                        foreach (var item in items)
+                        {
+                            _library.Storage.DeleteItemSafely(item, out _);
+                        }
+                        _library.CleanupEmptyStorageDirectories();
+                    }
+                });
+            };
+            _desktopWatcher.Start();
+        }
+
+        public void ReloadLibrary(string newLibraryPath)
+        {
+            _hoverManager?.Dispose();
+            _hoverManager = null;
+            _desktopWatcher?.Dispose();
+            _desktopWatcher = null;
+
+            _library = new LibraryManager(newLibraryPath);
+            _library.CleanupEmptyStorageDirectories();
+            _library.Log($"[App] Библиотека переключена на '{newLibraryPath}'");
+
+            StartDesktopWatcher();
+            _hoverManager = new FastFolders.App.Hover.HoverManager(_library, _desktopWatcher!);
+            _hoverManager.Start();
+            InitializeAllDesktopFolderIcons();
+        }
+
+        private void ImportFilesIntoContainer(string containerPath, List<string> files, bool copyOnly = false)
+        {
+            var lib = _library;
+            if (lib == null || !File.Exists(containerPath)) return;
 
             var desc = FolderDescriptor.EnsureInitialized(containerPath);
-            var folder = _library.Database.GetFolderById(desc.FolderId);
+            var folder = lib.Database.GetFolderById(desc.FolderId);
             string folderName = folder?.DisplayName ?? Path.GetFileNameWithoutExtension(containerPath);
 
-            var results = _library.Storage.ImportPaths(desc.FolderId, files, PromptExecutableAction);
-            int successCount = results.Count(r => r.Success);
-
-            if (successCount > 0)
+            System.Threading.Tasks.Task.Run(() =>
             {
-                // Update 4-thumbnail dynamic icon
-                var dbItems = _library.Database.GetItemsByFolderId(desc.FolderId);
-                var itemPaths = dbItems?.Select(i => _library.GetItemFullPath(i))
-                    .Where(p => !string.IsNullOrEmpty(p) && (File.Exists(p) || Directory.Exists(p)))
-                    .Take(4).ToList();
+                var results = lib.Storage.ImportPaths(
+                    desc.FolderId,
+                    files,
+                    exePath => Dispatcher.Invoke(() => PromptExecutableAction(exePath)),
+                    copyOnly);
+                int successCount = results.Count(r => r.Success);
 
-                var style = folder?.Style ?? FolderStyle.Custom;
-                string cacheDir = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "FastFolders", "Cache", "Icons");
-                Directory.CreateDirectory(cacheDir);
-                string icoPath = Path.Combine(cacheDir, $"{desc.FolderId}.ico");
+                if (successCount > 0)
+                {
+                    Dispatcher.InvokeAsync(() =>
+                    {
+                        var dbItems = lib.Database.GetItemsByFolderId(desc.FolderId);
+                        var itemPaths = dbItems?.Select(i => lib.GetItemFullPath(i))
+                            .Where(p => !string.IsNullOrEmpty(p) && (File.Exists(p) || Directory.Exists(p)))
+                            .Take(4).ToList();
 
-                FastFolders.App.Icons.IconComposer.UpdateContainerIcon(style, icoPath, itemPaths, containerPath);
+                        var style = folder?.Style ?? FolderStyle.Custom;
+                        string cacheDir = Path.Combine(
+                            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                            "FastFolders", "Cache", "Icons");
+                        Directory.CreateDirectory(cacheDir);
+                        string icoPath = Path.Combine(cacheDir, $"{desc.FolderId}.ico");
 
-                _hoverManager?.RefreshOpenPanel(desc.FolderId);
+                        FastFolders.App.Icons.IconComposer.UpdateContainerIcon(style, icoPath, itemPaths, containerPath);
 
-                _trayManager?.ShowNotification(
-                    $"Импортировано: {successCount} элемент(ов)",
-                    $"Элементы добавлены в FastFolder \"{folderName}\"",
-                    System.Windows.Forms.ToolTipIcon.Info);
+                        _hoverManager?.RefreshOpenPanel(desc.FolderId);
 
-                _hoverManager?.RefreshDesktopFolders();
-            }
+                        _trayManager?.ShowNotification(
+                            copyOnly ? $"Скопировано: {successCount} элемент(ов)" : $"Импортировано: {successCount} элемент(ов)",
+                            $"Элементы добавлены в FastFolder \"{folderName}\"",
+                            System.Windows.Forms.ToolTipIcon.Info);
+
+                        _hoverManager?.RefreshDesktopFolders();
+                    });
+                }
+            });
         }
 
         private void UpdateFolderIcon(string folderId, string? ffolderPath = null)

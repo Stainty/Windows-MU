@@ -100,7 +100,7 @@ namespace FastFolders.App.Icons
                     CornerRadius = new CornerRadius(size * 0.05)
                 };
 
-                if (i < filePaths.Count && File.Exists(filePaths[i]))
+                if (i < filePaths.Count && (File.Exists(filePaths[i]) || Directory.Exists(filePaths[i])))
                 {
                     var imgSource = ExtractSystemIcon(filePaths[i]);
                     if (imgSource != null)
@@ -190,8 +190,15 @@ namespace FastFolders.App.Icons
             }
 
             IntPtr hIcon = bmp.GetHicon();
-            var icon = System.Drawing.Icon.FromHandle(hIcon);
-            return icon;
+            try
+            {
+                using var tempIcon = System.Drawing.Icon.FromHandle(hIcon);
+                return (System.Drawing.Icon)tempIcon.Clone();
+            }
+            finally
+            {
+                DestroyIcon(hIcon);
+            }
         }
 
         private static BitmapSource ResizeBitmap(BitmapSource source, int targetSize)

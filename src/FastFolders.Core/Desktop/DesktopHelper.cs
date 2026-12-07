@@ -119,8 +119,8 @@ namespace FastFolders.Core.Desktop
         }
 
         const uint DESKTOP_READOBJECTS = 0x0001;
+        const uint DESKTOP_ENUMERATE = 0x0040;
         const uint DESKTOP_WRITEOBJECTS = 0x0080;
-        const uint GENERIC_ALL = 0x10000000;
 
         const uint PROCESS_VM_OPERATION = 0x0008;
         const uint PROCESS_VM_READ = 0x0010;
@@ -173,9 +173,10 @@ namespace FastFolders.Core.Desktop
             // Run in a thread attached to the interactive "Default" desktop
             var t = new Thread(() =>
             {
+                IntPtr hDesktop = IntPtr.Zero;
                 try
                 {
-                    IntPtr hDesktop = OpenDesktop("Default", 0, false, GENERIC_ALL);
+                    hDesktop = OpenDesktop("Default", 0, false, DESKTOP_READOBJECTS | DESKTOP_ENUMERATE);
                     if (hDesktop != IntPtr.Zero)
                     {
                         SetThreadDesktop(hDesktop);
@@ -228,6 +229,13 @@ namespace FastFolders.Core.Desktop
                     }
                 }
                 catch { }
+                finally
+                {
+                    if (hDesktop != IntPtr.Zero)
+                    {
+                        CloseDesktop(hDesktop);
+                    }
+                }
             });
 
             t.SetApartmentState(ApartmentState.STA);
@@ -308,12 +316,12 @@ namespace FastFolders.Core.Desktop
                         };
 
                         byte[] itemBytes = StructureToBytes(item);
-                        WriteProcessMemory(hProcess, pMem, itemBytes, itemBytes.Length, out _);
+                        if (!WriteProcessMemory(hProcess, pMem, itemBytes, itemBytes.Length, out _)) continue;
 
                         SendMessage(hListView, LVM_GETITEMTEXTW, (IntPtr)i, pMem);
 
                         byte[] textBytes = new byte[textBufferSize];
-                        ReadProcessMemory(hProcess, pTextBuf, textBytes, textBufferSize, out _);
+                        if (!ReadProcessMemory(hProcess, pTextBuf, textBytes, textBufferSize, out _)) continue;
                         string rawText = Encoding.Unicode.GetString(textBytes);
                         int nullIdx = rawText.IndexOf('\0');
                         if (nullIdx >= 0) rawText = rawText.Substring(0, nullIdx);
@@ -365,12 +373,12 @@ namespace FastFolders.Core.Desktop
                         // 3. Get Bounds RECT
                         var rc = new RECT { left = LVIR_BOUNDS };
                         byte[] rcBytes = StructureToBytes(rc);
-                        WriteProcessMemory(hProcess, pRectBuf, rcBytes, rcBytes.Length, out _);
+                        if (!WriteProcessMemory(hProcess, pRectBuf, rcBytes, rcBytes.Length, out _)) continue;
 
-                        SendMessage(hListView, LVM_GETITEMRECT, (IntPtr)i, pRectBuf);
+                        if (SendMessage(hListView, LVM_GETITEMRECT, (IntPtr)i, pRectBuf) == IntPtr.Zero) continue;
 
                         byte[] readRcBytes = new byte[rectSize];
-                        ReadProcessMemory(hProcess, pRectBuf, readRcBytes, rectSize, out _);
+                        if (!ReadProcessMemory(hProcess, pRectBuf, readRcBytes, rectSize, out _)) continue;
                         RECT bounds = BytesToStructure<RECT>(readRcBytes);
 
                         // Convert client to screen coordinates

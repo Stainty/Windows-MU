@@ -21,6 +21,7 @@ namespace FastFolders.Core.Lifecycle
         // Cache mapping from FilePath -> FolderId
         private readonly ConcurrentDictionary<string, string> _pathToId = new(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentDictionary<string, string> _idToPath = new(StringComparer.OrdinalIgnoreCase);
+        private readonly object _syncLock = new();
 
         public event Action<string, string>? FolderCreatedOrInitialized; // folderId, path
         public event Action<string, string>? FolderRenamed;              // folderId, newName
@@ -66,31 +67,34 @@ namespace FastFolders.Core.Lifecycle
 
         public void ScanAndSyncDesktop()
         {
-            try
+            lock (_syncLock)
             {
-                if (!Directory.Exists(_desktopPath)) return;
-
-                var files = Directory.GetFiles(_desktopPath, "*.ffolder");
-                var currentDesktopFiles = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
-
-                foreach (var file in files)
+                try
                 {
-                    currentDesktopFiles[file] = 1;
-                    ProcessFile(file);
-                }
+                    if (!Directory.Exists(_desktopPath)) return;
 
-                // Check for deleted files that are no longer on desktop
-                foreach (var kvp in _pathToId)
-                {
-                    if (!currentDesktopFiles.ContainsKey(kvp.Key) && !File.Exists(kvp.Key))
+                    var files = Directory.GetFiles(_desktopPath, "*.ffolder");
+                    var currentDesktopFiles = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
+
+                    foreach (var file in files)
                     {
-                        HandleRemovedContainer(kvp.Key, kvp.Value);
+                        currentDesktopFiles[file] = 1;
+                        ProcessFile(file);
+                    }
+
+                    // Check for deleted files that are no longer on desktop
+                    foreach (var kvp in _pathToId)
+                    {
+                        if (!currentDesktopFiles.ContainsKey(kvp.Key) && !File.Exists(kvp.Key))
+                        {
+                            HandleRemovedContainer(kvp.Key, kvp.Value);
+                        }
                     }
                 }
-            }
-            catch (Exception ex)
-            {
-                _library.Log($"[DesktopWatcher] Ошибка сканирования рабочего стола: {ex.Message}");
+                catch (Exception ex)
+                {
+                    _library.Log($"[DesktopWatcher] Ошибка сканирования рабочего стола: {ex.Message}");
+                }
             }
         }
 
@@ -107,6 +111,13 @@ namespace FastFolders.Core.Lifecycle
                     {
                         var descriptor = FolderDescriptor.EnsureInitialized(filePath);
                         string folderName = Path.GetFileNameWithoutExtension(filePath);
+
+                        if (_idToPath.TryGetValue(descriptor.FolderId, out var prevPath) &&
+                            !string.Equals(prevPath, filePath, StringComparison.OrdinalIgnoreCase) &&
+                            !File.Exists(prevPath))
+                        {
+                            _pathToId.TryRemove(prevPath, out _);
+                        }
 
                         _pathToId[filePath] = descriptor.FolderId;
                         _idToPath[descriptor.FolderId] = filePath;
@@ -189,23 +200,26 @@ namespace FastFolders.Core.Lifecycle
                 {
                     await Task.Delay(150);
 
-                    string oldPath = e.OldFullPath;
-                    string newPath = e.FullPath;
-                    string newName = Path.GetFileNameWithoutExtension(newPath);
-
-                    if (_pathToId.TryRemove(oldPath, out string? folderId) ||
-                        (FolderDescriptor.TryRead(newPath, out var desc) && desc != null && (folderId = desc.FolderId) != null))
+                    lock (_syncLock)
                     {
-                        _pathToId[newPath] = folderId;
-                        _idToPath[folderId] = newPath;
+                        string oldPath = e.OldFullPath;
+                        string newPath = e.FullPath;
+                        string newName = Path.GetFileNameWithoutExtension(newPath);
 
-                        _db.UpdateFolderDisplayName(folderId, newName);
-                        _library.Log($"[DesktopWatcher] Переименован контейнер: \"{newName}\" ({folderId})");
-                        FolderRenamed?.Invoke(folderId, newName);
-                    }
-                    else
-                    {
-                        ProcessFile(newPath);
+                        if (_pathToId.TryRemove(oldPath, out string? folderId) ||
+                            (FolderDescriptor.TryRead(newPath, out var desc) && desc != null && (folderId = desc.FolderId) != null))
+                        {
+                            _pathToId[newPath] = folderId;
+                            _idToPath[folderId] = newPath;
+
+                            _db.UpdateFolderDisplayName(folderId, newName);
+                            _library.Log($"[DesktopWatcher] Переименован контейнер: \"{newName}\" ({folderId})");
+                            FolderRenamed?.Invoke(folderId, newName);
+                        }
+                        else
+                        {
+                            ProcessFile(newPath);
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -217,22 +231,53 @@ namespace FastFolders.Core.Lifecycle
 
         private void OnFileDeleted(object sender, FileSystemEventArgs e)
         {
-            try
+            lock (_syncLock)
             {
-                string deletedPath = e.FullPath;
-                if (_pathToId.TryGetValue(deletedPath, out string? folderId))
+                try
                 {
-                    HandleRemovedContainer(deletedPath, folderId);
+                    string deletedPath = e.FullPath;
+                    if (_pathToId.TryGetValue(deletedPath, out string? folderId))
+                    {
+                        HandleRemovedContainer(deletedPath, folderId);
+                    }
                 }
-            }
-            catch (Exception ex)
-            {
-                _library.Log($"[DesktopWatcher] OnFileDeleted ex: {ex.Message}");
+                catch (Exception ex)
+                {
+                    _library.Log($"[DesktopWatcher] OnFileDeleted ex: {ex.Message}");
+                }
             }
         }
 
         private void HandleRemovedContainer(string deletedPath, string folderId)
         {
+            if (File.Exists(deletedPath)) return;
+
+            // Ensure this folderId was not simply renamed/moved to another .ffolder on the desktop
+            if (_idToPath.TryGetValue(folderId, out string? activePath) &&
+                !string.Equals(activePath, deletedPath, StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(activePath))
+            {
+                _pathToId.TryRemove(deletedPath, out _);
+                return;
+            }
+
+            if (Directory.Exists(_desktopPath))
+            {
+                foreach (var file in Directory.GetFiles(_desktopPath, "*.ffolder"))
+                {
+                    if (!string.Equals(file, deletedPath, StringComparison.OrdinalIgnoreCase) &&
+                        FolderDescriptor.TryRead(file, out var desc) &&
+                        desc != null &&
+                        string.Equals(desc.FolderId, folderId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _pathToId.TryRemove(deletedPath, out _);
+                        _pathToId[file] = folderId;
+                        _idToPath[folderId] = file;
+                        return;
+                    }
+                }
+            }
+
             // Ensure we only handle removal once even if FileSystemWatcher and ScanAndSyncDesktop race
             if (!_pathToId.TryRemove(deletedPath, out _)) return;
             _idToPath.TryRemove(folderId, out _);

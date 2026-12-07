@@ -20,6 +20,19 @@ namespace FastFolders.Core.Lifecycle
 
         public static bool TryRead(string filePath, out FolderDescriptor? descriptor)
         {
+            try
+            {
+                return TryReadInternal(filePath, out descriptor, throwOnIoError: false);
+            }
+            catch
+            {
+                descriptor = null;
+                return false;
+            }
+        }
+
+        private static bool TryReadInternal(string filePath, out FolderDescriptor? descriptor, bool throwOnIoError)
+        {
             descriptor = null;
             if (!File.Exists(filePath)) return false;
 
@@ -30,7 +43,14 @@ namespace FastFolders.Core.Lifecycle
 
                 string json = File.ReadAllText(filePath);
                 descriptor = JsonSerializer.Deserialize<FolderDescriptor>(json, JsonOptions);
-                return descriptor != null && !string.IsNullOrWhiteSpace(descriptor.FolderId);
+                return descriptor != null
+                    && !string.IsNullOrWhiteSpace(descriptor.FolderId)
+                    && Guid.TryParse(descriptor.FolderId, out _);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                if (throwOnIoError) throw;
+                return false;
             }
             catch
             {
@@ -46,9 +66,26 @@ namespace FastFolders.Core.Lifecycle
 
         public static FolderDescriptor EnsureInitialized(string filePath)
         {
-            if (TryRead(filePath, out var existing) && existing != null)
+            if (TryReadInternal(filePath, out var existing, throwOnIoError: true) && existing != null)
             {
                 return existing;
+            }
+
+            if (File.Exists(filePath))
+            {
+                var info = new FileInfo(filePath);
+                if (info.Length > 0)
+                {
+                    // Avoid overwriting a non-empty .ffolder if it is malformed or temporarily unreadable
+                    try
+                    {
+                        using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        throw;
+                    }
+                }
             }
 
             var created = new FolderDescriptor

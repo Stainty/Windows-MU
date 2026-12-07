@@ -8,7 +8,8 @@
         Topmost="True"
         ShowInTaskbar="False"
         ShowActivated="False"
-        Width="324"
+        Focusable="True"
+        Width="320"
         SizeToContent="Height"
         KeyDown="Window_KeyDown"
         PreviewMouseLeftButtonDown="Panel_PreviewMouseLeftButtonDown"
@@ -151,13 +152,7 @@
     </Window.Resources>
 
     <Grid x:Name="RootGrid">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="310"/>
-            <ColumnDefinition Width="14"/>
-        </Grid.ColumnDefinitions>
-
         <Border x:Name="PanelBorder"
-                Grid.Column="0"
                 Background="#EE1A1E26" 
                 BorderBrush="#4400A2FF" 
                 BorderThickness="1.5" 
@@ -165,13 +160,19 @@
                 Padding="10" 
                 HorizontalAlignment="Stretch"
                 MaxHeight="420">
-
-            <!-- Pure minimalist grid of items -->
-            <ScrollViewer x:Name="PanelScrollViewer"
-                          VerticalScrollBarVisibility="Hidden"
-                          HorizontalScrollBarVisibility="Disabled"
-                          ScrollChanged="PanelScrollViewer_ScrollChanged">
             <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Pure minimalist grid of items -->
+                <ScrollViewer x:Name="PanelScrollViewer"
+                              Grid.Column="0"
+                              VerticalScrollBarVisibility="Hidden"
+                              HorizontalScrollBarVisibility="Disabled"
+                              ScrollChanged="PanelScrollViewer_ScrollChanged">
+                <Grid>
                 <!-- Empty state -->
                 <TextBlock x:Name="TxtEmptyHint" 
                            Text="Папка пуста&#x0a;Перетащите сюда файлы" 
@@ -192,6 +193,7 @@
                             <Border Margin="3" Padding="6" CornerRadius="8"
                                     Cursor="Hand"
                                     AllowDrop="True"
+                                    ToolTip="{Binding ToolTipText}"
                                     PreviewMouseLeftButtonDown="Item_PreviewMouseLeftButtonDown"
                                     MouseMove="Item_MouseMove"
                                     MouseLeftButtonUp="Item_MouseLeftButtonUp"
@@ -242,6 +244,15 @@
                                     </ContextMenu>
                                 </Border.ContextMenu>
                                 <StackPanel HorizontalAlignment="Center">
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                                                    <Setter Property="Opacity" Value="0.45"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
                                     <Image Source="{Binding IconSource}" Width="36" Height="36" Margin="0,0,0,4"/>
                                     <TextBlock Text="{Binding DisplayName}" Foreground="#E0E0E0" FontSize="11" 
                                                TextTrimming="CharacterEllipsis" MaxWidth="62" TextAlignment="Center"/>
@@ -252,16 +263,17 @@
                 </ItemsControl>
             </Grid>
         </ScrollViewer>
-    </Border>
 
-        <!-- Sleek external scrollbar to the right of the panel -->
-        <ScrollBar x:Name="ExternalScrollBar"
-                   Grid.Column="1"
-                   Orientation="Vertical"
-                   Style="{StaticResource FloatingScrollBarStyle}"
-                   Margin="4,14,0,14"
-                   Minimum="0"
-                   Visibility="Collapsed"
-                   ValueChanged="ExternalScrollBar_ValueChanged"/>
+                <!-- Sleek scrollbar inside the panel border (no transparent mouse gap) -->
+                <ScrollBar x:Name="ExternalScrollBar"
+                           Grid.Column="1"
+                           Orientation="Vertical"
+                           Style="{StaticResource FloatingScrollBarStyle}"
+                           Margin="4,2,0,2"
+                           Minimum="0"
+                           Visibility="Collapsed"
+                           ValueChanged="ExternalScrollBar_ValueChanged"/>
+            </Grid>
+        </Border>
     </Grid>
 </Window>

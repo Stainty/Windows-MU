@@ -139,7 +139,8 @@ namespace FastFolders.ShellExt
                         int q2 = text.IndexOf('"', q1 + 1);
                         if (q2 > q1)
                         {
-                            return text.Substring(q1 + 1, q2 - q1 - 1).Trim();
+                            string candidate = text.Substring(q1 + 1, q2 - q1 - 1).Trim();
+                            return Guid.TryParse(candidate, out _) ? candidate : null;
                         }
                     }
                 }
@@ -194,7 +195,7 @@ namespace FastFolders.ShellExt
             Log($"IExtractIconW.GetIconLocation: flags=0x{uFlags:X}, file='{_filePath}'");
 
             string iconPath = ResolveIconPath();
-            if (File.Exists(iconPath))
+            if (File.Exists(iconPath) && iconPath.Length < cchMax)
             {
                 pszIconFile.Clear();
                 pszIconFile.Append(iconPath);
@@ -206,7 +207,10 @@ namespace FastFolders.ShellExt
 
             // Fallback: use shell32.dll, index 3 (folder)
             pszIconFile.Clear();
-            pszIconFile.Append("shell32.dll");
+            if ("shell32.dll".Length < cchMax)
+            {
+                pszIconFile.Append("shell32.dll");
+            }
             piIndex = 3;
             pwFlags = GIL_PERINSTANCE;
             Log($"   Returning shell32.dll fallback");
@@ -418,11 +422,12 @@ namespace FastFolders.ShellExt
                         {
                             int count = DragQueryFile(medium.unionmember, -1, null, 0);
                             var droppedFiles = new System.Collections.Generic.List<string>();
-                            var sb = new StringBuilder(260);
 
                             for (int i = 0; i < count; i++)
                             {
-                                sb.Clear();
+                                int len = DragQueryFile(medium.unionmember, i, null, 0);
+                                if (len <= 0) continue;
+                                var sb = new StringBuilder(len + 1);
                                 DragQueryFile(medium.unionmember, i, sb, sb.Capacity);
                                 string f = sb.ToString();
                                 if (!string.IsNullOrEmpty(f)) droppedFiles.Add(f);
@@ -430,11 +435,11 @@ namespace FastFolders.ShellExt
 
                             ReleaseStgMedium(ref medium);
 
-                            Log($"IDropTarget.Drop: extracted {droppedFiles.Count} files for container '{_filePath}'");
+                            Log($"IDropTarget.Drop: extracted {droppedFiles.Count} files for container '{_filePath}', isCopy={isCopy}");
 
                             if (droppedFiles.Count > 0)
                             {
-                                SendImportIpc(_filePath, droppedFiles);
+                                SendImportIpc(_filePath, droppedFiles, isCopy);
                             }
                         }
                     }
@@ -448,7 +453,7 @@ namespace FastFolders.ShellExt
             return 0; // S_OK
         }
 
-        private static void SendImportIpc(string containerPath, System.Collections.Generic.List<string> files)
+        private static void SendImportIpc(string containerPath, System.Collections.Generic.List<string> files, bool copyOnly)
         {
             try
             {
@@ -457,11 +462,21 @@ namespace FastFolders.ShellExt
                 client.Connect(2000);
 
                 using var writer = new StreamWriter(client) { AutoFlush = true };
-                string payload = $"{containerPath}|{string.Join("|", files)}";
-                string json = $"{{\"Command\":\"IMPORT\",\"Payload\":{System.Text.Json.JsonSerializer.Serialize(payload)}}}";
+                var payloadObj = new
+                {
+                    ContainerPath = containerPath,
+                    Files = files,
+                    CopyOnly = copyOnly
+                };
+                string payloadJson = System.Text.Json.JsonSerializer.Serialize(payloadObj);
+                string json = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    Command = "IMPORT",
+                    Payload = payloadJson
+                });
                 writer.WriteLine(json);
                 client.WaitForPipeDrain();
-                Log($"[IPC] Sent IMPORT command successfully ({files.Count} files)");
+                Log($"[IPC] Sent IMPORT command successfully ({files.Count} files, copyOnly={copyOnly})");
             }
             catch (Exception ex)
             {

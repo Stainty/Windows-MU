@@ -31,6 +31,8 @@ namespace FastFolders.App.Views
         public string TargetPath { get; set; } = "";
         public ItemKind Kind { get; set; } = ItemKind.StoredFile;
         public ImageSource? IconSource { get; set; }
+        public bool IsMissing { get; set; } = false;
+        public string ToolTipText => IsMissing ? $"{DisplayName} (файл недоступен)" : DisplayName;
 
         private bool _isSelected;
         public bool IsSelected
@@ -89,6 +91,15 @@ namespace FastFolders.App.Views
 
         [DllImport("user32.dll")]
         static extern bool GetCursorPos(out POINT lpPoint);
+
+        [DllImport("user32.dll")]
+        static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+        [DllImport("user32.dll")]
+        static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("shcore.dll")]
+        static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
         [DllImport("user32.dll")]
         static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
@@ -198,10 +209,24 @@ namespace FastFolders.App.Views
             }
         }
 
+        private void SetNoActivate(bool noActivate)
+        {
+            if (_windowHwnd == IntPtr.Zero) return;
+            int exStyle = GetWindowLong(_windowHwnd, GWL_EXSTYLE);
+            int target = noActivate
+                ? (exStyle | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)
+                : ((exStyle & ~WS_EX_NOACTIVATE) | WS_EX_TOOLWINDOW);
+            if (target != exStyle)
+            {
+                SetWindowLong(_windowHwnd, GWL_EXSTYLE, target);
+            }
+        }
+
         public void HidePanel()
         {
             _showSessionId++;
             SetCloaked(true);
+            SetNoActivate(true);
             RootGrid.BeginAnimation(OpacityProperty, null);
             RootGrid.Opacity = 0.0;
             RootGrid.CacheMode = null;
@@ -213,6 +238,7 @@ namespace FastFolders.App.Views
         public void ShowWithAnimation(int fadeDurationMs)
         {
             int sessionId = ++_showSessionId;
+            SetNoActivate(true);
             RootGrid.BeginAnimation(OpacityProperty, null);
             this.Opacity = 1.0;
 
@@ -313,6 +339,14 @@ namespace FastFolders.App.Views
 
         private void Panel_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
+            // Allow keyboard shortcuts (Ctrl+A, Esc, Enter, Delete) once the user explicitly clicks inside the panel
+            SetNoActivate(false);
+            if (_windowHwnd != IntPtr.Zero)
+            {
+                SetForegroundWindow(_windowHwnd);
+            }
+            this.Focus();
+
             if (e.OriginalSource is DependencyObject dep)
             {
                 var parent = dep as FrameworkElement;
@@ -365,16 +399,39 @@ namespace FastFolders.App.Views
             }
         }
 
+        private void GetMonitorDpiScale(IntPtr hMonitor, out double scaleX, out double scaleY)
+        {
+            scaleX = 1.0;
+            scaleY = 1.0;
+            try
+            {
+                if (hMonitor != IntPtr.Zero && GetDpiForMonitor(hMonitor, 0 /* MDT_EFFECTIVE_DPI */, out uint dpiX, out uint dpiY) == 0)
+                {
+                    if (dpiX > 0) scaleX = dpiX / 96.0;
+                    if (dpiY > 0) scaleY = dpiY / 96.0;
+                    return;
+                }
+            }
+            catch { }
+
+            var src = PresentationSource.FromVisual(this);
+            if (src?.CompositionTarget != null)
+            {
+                scaleX = src.CompositionTarget.TransformToDevice.M11;
+                scaleY = src.CompositionTarget.TransformToDevice.M22;
+            }
+        }
+
         public void PositionNear(DesktopItemInfo iconInfo)
         {
             CurrentIconInfo = iconInfo;
 
-            // Ensure dimensions measured for current items
-            Measure(new System.Windows.Size(324, double.PositiveInfinity));
-            double panelW = (this.IsVisible && this.ActualWidth > 0) ? this.ActualWidth : (this.Width > 0 ? this.Width : 324);
+            // Ensure dimensions measured for current items in WPF DIP
+            Measure(new System.Windows.Size(320, double.PositiveInfinity));
+            double panelW = (this.IsVisible && this.ActualWidth > 0) ? this.ActualWidth : (this.Width > 0 ? this.Width : 320);
             double panelH = (this.IsVisible && this.ActualHeight > 0) ? this.ActualHeight : (DesiredSize.Height > 0 ? DesiredSize.Height : 240);
 
-            // Get monitor info
+            // Get monitor info (physical pixels) and convert to WPF DIP
             POINT iconCenter = new POINT
             {
                 x = (iconInfo.ScreenLeft + iconInfo.ScreenRight) / 2,
@@ -385,33 +442,45 @@ namespace FastFolders.App.Views
             MONITORINFO mi = new MONITORINFO { cbSize = Marshal.SizeOf(typeof(MONITORINFO)) };
             GetMonitorInfo(hMonitor, ref mi);
 
-            RECT work = mi.rcWork;
+            GetMonitorDpiScale(hMonitor, out double scaleX, out double scaleY);
 
-            // Try positioning to the right of the icon
-            double targetX = iconInfo.ScreenRight + 10;
-            double targetY = iconInfo.ScreenTop;
+            double workLeft = mi.rcWork.left / scaleX;
+            double workTop = mi.rcWork.top / scaleY;
+            double workRight = mi.rcWork.right / scaleX;
+            double workBottom = mi.rcWork.bottom / scaleY;
 
-            if (targetX + panelW > work.right)
+            double iconLeft = iconInfo.ScreenLeft / scaleX;
+            double iconTop = iconInfo.ScreenTop / scaleY;
+            double iconRight = iconInfo.ScreenRight / scaleX;
+            double iconBottom = iconInfo.ScreenBottom / scaleY;
+
+            const double gap = 10;
+            double targetX = iconRight + gap;
+            double targetY = iconTop;
+
+            if (targetX + panelW > workRight)
             {
-                // If doesn't fit on the right, place to the left
-                targetX = iconInfo.ScreenLeft - panelW - 10;
+                // Doesn't fit on the right -> try left
+                double leftCandidate = iconLeft - panelW - gap;
+                if (leftCandidate >= workLeft)
+                {
+                    targetX = leftCandidate;
+                }
+                else
+                {
+                    // Neither right nor left fits -> clamp horizontally and place below or above the icon
+                    targetX = Math.Max(workLeft + gap, Math.Min(iconLeft, workRight - panelW - gap));
+                    double belowY = iconBottom + gap;
+                    double aboveY = iconTop - panelH - gap;
+                    targetY = (belowY + panelH <= workBottom) ? belowY : Math.Max(workTop + gap, aboveY);
+                }
             }
 
-            if (targetX < work.left)
-            {
-                // Fallback: align within left boundary
-                targetX = work.left + 10;
-            }
-
-            // Adjust vertical to keep within work area
-            if (targetY + panelH > work.bottom)
-            {
-                targetY = work.bottom - panelH - 10;
-            }
-            if (targetY < work.top)
-            {
-                targetY = work.top + 10;
-            }
+            // Clamp within work area
+            if (targetX < workLeft + 4) targetX = workLeft + 4;
+            if (targetX + panelW > workRight - 4) targetX = Math.Max(workLeft + 4, workRight - panelW - 4);
+            if (targetY + panelH > workBottom - 4) targetY = workBottom - panelH - 4;
+            if (targetY < workTop + 4) targetY = workTop + 4;
 
             this.Left = targetX;
             this.Top = targetY;
@@ -419,7 +488,7 @@ namespace FastFolders.App.Views
 
         public bool IsCursorInsideUnion(int screenX, int screenY)
         {
-            // Margin around icon and panel for smooth mouse transition (12px)
+            // All coordinates here are in physical screen pixels
             const int margin = 12;
 
             // 1. Icon rectangle with margin
@@ -429,13 +498,31 @@ namespace FastFolders.App.Views
                 return true;
             }
 
-            // 2. Panel rectangle with margin
-            double pLeft = this.Left;
-            double pTop = this.Top;
-            double pW = this.ActualWidth > 0 ? this.ActualWidth : (this.Width > 0 ? this.Width : 310);
-            double pH = this.ActualHeight > 0 ? this.ActualHeight : (this.DesiredSize.Height > 0 ? this.DesiredSize.Height : 240);
-            double pRight = pLeft + pW;
-            double pBottom = pTop + pH;
+            // 2. Panel rectangle with margin (strictly physical pixels via GetWindowRect)
+            double pLeft, pTop, pRight, pBottom;
+            if (_windowHwnd != IntPtr.Zero && GetWindowRect(_windowHwnd, out RECT winRect) && winRect.right > winRect.left)
+            {
+                pLeft = winRect.left;
+                pTop = winRect.top;
+                pRight = winRect.right;
+                pBottom = winRect.bottom;
+            }
+            else
+            {
+                POINT iconCenter = new POINT
+                {
+                    x = (CurrentIconInfo.ScreenLeft + CurrentIconInfo.ScreenRight) / 2,
+                    y = (CurrentIconInfo.ScreenTop + CurrentIconInfo.ScreenBottom) / 2
+                };
+                IntPtr hMonitor = MonitorFromPoint(iconCenter, 2);
+                GetMonitorDpiScale(hMonitor, out double scaleX, out double scaleY);
+                pLeft = this.Left * scaleX;
+                pTop = this.Top * scaleY;
+                double pW = (this.ActualWidth > 0 ? this.ActualWidth : (this.Width > 0 ? this.Width : 320)) * scaleX;
+                double pH = (this.ActualHeight > 0 ? this.ActualHeight : (this.DesiredSize.Height > 0 ? this.DesiredSize.Height : 240)) * scaleY;
+                pRight = pLeft + pW;
+                pBottom = pTop + pH;
+            }
 
             if (screenX >= pLeft - margin && screenX <= pRight + margin &&
                 screenY >= pTop - margin && screenY <= pBottom + margin)
@@ -443,32 +530,43 @@ namespace FastFolders.App.Views
                 return true;
             }
 
-            // 3. Narrow bridge connecting icon and panel directly (only the space between adjacent edges)
-            // If panel is to the right of icon:
+            // 3. Narrow bridges connecting icon and panel (horizontal or vertical)
             if (pLeft > CurrentIconInfo.ScreenRight)
             {
                 double bridgeMinX = CurrentIconInfo.ScreenRight - margin;
                 double bridgeMaxX = pLeft + margin;
                 double bridgeMinY = Math.Max(CurrentIconInfo.ScreenTop, pTop) - margin;
                 double bridgeMaxY = Math.Min(CurrentIconInfo.ScreenBottom, pBottom) + margin;
-
                 if (screenX >= bridgeMinX && screenX <= bridgeMaxX && screenY >= bridgeMinY && screenY <= bridgeMaxY)
-                {
                     return true;
-                }
             }
-            // If panel is to the left of icon:
             else if (pRight < CurrentIconInfo.ScreenLeft)
             {
                 double bridgeMinX = pRight - margin;
                 double bridgeMaxX = CurrentIconInfo.ScreenLeft + margin;
                 double bridgeMinY = Math.Max(CurrentIconInfo.ScreenTop, pTop) - margin;
                 double bridgeMaxY = Math.Min(CurrentIconInfo.ScreenBottom, pBottom) + margin;
-
                 if (screenX >= bridgeMinX && screenX <= bridgeMaxX && screenY >= bridgeMinY && screenY <= bridgeMaxY)
-                {
                     return true;
-                }
+            }
+
+            if (pTop > CurrentIconInfo.ScreenBottom)
+            {
+                double bridgeMinX = Math.Max(CurrentIconInfo.ScreenLeft, pLeft) - margin;
+                double bridgeMaxX = Math.Min(CurrentIconInfo.ScreenRight, pRight) + margin;
+                double bridgeMinY = CurrentIconInfo.ScreenBottom - margin;
+                double bridgeMaxY = pTop + margin;
+                if (screenX >= bridgeMinX && screenX <= bridgeMaxX && screenY >= bridgeMinY && screenY <= bridgeMaxY)
+                    return true;
+            }
+            else if (pBottom < CurrentIconInfo.ScreenTop)
+            {
+                double bridgeMinX = Math.Max(CurrentIconInfo.ScreenLeft, pLeft) - margin;
+                double bridgeMaxX = Math.Min(CurrentIconInfo.ScreenRight, pRight) + margin;
+                double bridgeMinY = pBottom - margin;
+                double bridgeMaxY = CurrentIconInfo.ScreenTop + margin;
+                if (screenX >= bridgeMinX && screenX <= bridgeMaxX && screenY >= bridgeMinY && screenY <= bridgeMaxY)
+                    return true;
             }
 
             return false;
@@ -548,8 +646,11 @@ namespace FastFolders.App.Views
             if (_dropHelper != null && _isDragInWindow)
             {
                 GetCursorPos(out POINT pt);
-                if (pt.x < this.Left || pt.x > this.Left + this.ActualWidth ||
-                    pt.y < this.Top || pt.y > this.Top + this.ActualHeight)
+                bool outside = _windowHwnd != IntPtr.Zero && GetWindowRect(_windowHwnd, out RECT wr)
+                    ? (pt.x < wr.left || pt.x > wr.right || pt.y < wr.top || pt.y > wr.bottom)
+                    : true;
+
+                if (outside)
                 {
                     _dropHelper.DragLeave();
                     _isDragInWindow = false;
@@ -726,21 +827,25 @@ namespace FastFolders.App.Views
             var dbItems = _library.Database.GetItemsByFolderId(CurrentFolderId);
             Items.Clear();
 
-            bool prunedAny = false;
             foreach (var item in dbItems)
             {
                 string targetPath = _library.GetItemFullPath(item);
-                if (!File.Exists(targetPath) && !Directory.Exists(targetPath))
+                bool exists = !string.IsNullOrEmpty(targetPath) && (File.Exists(targetPath) || Directory.Exists(targetPath));
+                if (!exists)
                 {
-                    // Clean up orphaned DB entry so dead ghost icons never appear
-                    _library.Database.DeleteItem(item.Id);
-                    prunedAny = true;
-                    continue;
+                    if (!item.IsMissing)
+                    {
+                        _library.Database.SetItemMissing(item.Id, true);
+                    }
+                }
+                else if (item.IsMissing)
+                {
+                    _library.Database.SetItemMissing(item.Id, false);
                 }
 
                 // Clean up any spurious "(2)" from prior internal drag duplicate re-imports
                 string displayName = item.DisplayName;
-                if (displayName.EndsWith(" (2)", StringComparison.OrdinalIgnoreCase))
+                if (exists && displayName.EndsWith(" (2)", StringComparison.OrdinalIgnoreCase))
                 {
                     string baseName = displayName.Substring(0, displayName.Length - 4);
                     string fileBaseName = Path.GetFileNameWithoutExtension(targetPath);
@@ -761,16 +866,12 @@ namespace FastFolders.App.Views
                     DisplayName = displayName,
                     TargetPath = targetPath,
                     Kind = item.Kind,
-                    IconSource = ExtractSystemIcon(targetPath)
+                    IsMissing = !exists,
+                    IconSource = exists ? ExtractSystemIcon(targetPath) : null
                 });
             }
 
             TxtEmptyHint.Visibility = (Items.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
-
-            if (prunedAny)
-            {
-                FolderContentsChanged?.Invoke(CurrentFolderId);
-            }
         }
 
         private bool PromptExecutableAction(string exePath)
@@ -849,6 +950,13 @@ namespace FastFolders.App.Views
 
             if (sender is FrameworkElement element && element.DataContext is FolderItemViewModel item)
             {
+                if (e.ClickCount == 2)
+                {
+                    OpenItem(item);
+                    e.Handled = true;
+                    return;
+                }
+
                 bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
                 bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
 
@@ -962,20 +1070,11 @@ namespace FastFolders.App.Views
 
                 if (!ctrl && !shift)
                 {
-                    int selectedCount = Items.Count(i => i.IsSelected);
-                    if (selectedCount > 1)
+                    foreach (var it in Items)
                     {
-                        foreach (var it in Items)
-                        {
-                            if (it != item) it.IsSelected = false;
-                        }
-                        item.IsSelected = true;
-                        _lastAnchorItem = item;
+                        it.IsSelected = (it == item);
                     }
-                    else
-                    {
-                        OpenItem(item);
-                    }
+                    _lastAnchorItem = item;
                 }
             }
         }

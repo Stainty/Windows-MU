@@ -1,4 +1,5 @@
 @echo off
+chcp 65001 >nul
 setlocal
 echo ========================================================
 echo   FastFolders - Удаление Shell-интеграции и отключение
@@ -14,6 +15,7 @@ reg delete "HKCU\Software\Classes\FastFolders.Container" /f 2>nul
 reg delete "HKCU\Software\Classes\CLSID\{4F52B20A-685A-4FE4-BA05-4B4DB001FF01}" /f 2>nul
 reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved" /v "{4F52B20A-685A-4FE4-BA05-4B4DB001FF01}" /f 2>nul
 reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v "FastFolders" /f 2>nul
+schtasks /Delete /TN "FastFolders" /F 2>nul
 reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.ffolder" /f 2>nul
 
 echo [*] Сброс кэша расширений Проводника...

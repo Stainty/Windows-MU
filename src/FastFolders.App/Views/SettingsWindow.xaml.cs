@@ -88,27 +88,68 @@ namespace FastFolders.App.Views
 
             if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
             {
-                string newPath = dialog.SelectedPath;
-                if (!newPath.EndsWith("FastFolders Library", StringComparison.OrdinalIgnoreCase))
+                string selected = dialog.SelectedPath;
+                bool hasExistingDb = File.Exists(Path.Combine(selected, "database.sqlite"));
+                string newPath = (hasExistingDb || selected.EndsWith("FastFolders Library", StringComparison.OrdinalIgnoreCase))
+                    ? selected
+                    : Path.Combine(selected, "FastFolders Library");
+
+                string? oldPath = config.LibraryPath;
+                if (!string.IsNullOrEmpty(oldPath) && string.Equals(oldPath, newPath, StringComparison.OrdinalIgnoreCase))
                 {
-                    newPath = Path.Combine(newPath, "FastFolders Library");
+                    return;
                 }
 
                 try
                 {
+                    bool migrateExisting = false;
+                    if (!string.IsNullOrEmpty(oldPath) && Directory.Exists(oldPath) && !File.Exists(Path.Combine(newPath, "database.sqlite")))
+                    {
+                        migrateExisting = UiDialogs.Confirm(
+                            this,
+                            $"Перенести существующие файлы, ярлыки и базу данных из:\n{oldPath}\n\nв новую папку:\n{newPath}?",
+                            "Перенос библиотеки");
+                    }
+
+                    if (migrateExisting && !string.IsNullOrEmpty(oldPath))
+                    {
+                        CopyDirectoryRecursive(oldPath, newPath);
+                    }
+
                     var library = new LibraryManager(newPath);
                     library.InitializeStructure();
 
                     config.LibraryPath = newPath;
                     ConfigManager.SaveConfig(config);
 
+                    if (System.Windows.Application.Current is FastFolders.App.App app)
+                    {
+                        app.ReloadLibrary(newPath);
+                    }
+
                     LoadCurrentSettings();
-                    UiDialogs.ShowInfo(this, "Расположение библиотеки успешно обновлено!", "Настройки");
+                    UiDialogs.ShowInfo(this, "Расположение библиотеки успешно обновлено и подключено!", "Настройки");
                 }
                 catch (Exception ex)
                 {
                     UiDialogs.ShowError(this, $"Ошибка инициализации библиотеки:\n{ex.Message}", "Ошибка");
                 }
+            }
+        }
+
+        private static void CopyDirectoryRecursive(string sourceDir, string destinationDir)
+        {
+            Directory.CreateDirectory(destinationDir);
+            foreach (string file in Directory.GetFiles(sourceDir))
+            {
+                string destFile = Path.Combine(destinationDir, Path.GetFileName(file));
+                File.Copy(file, destFile, true);
+            }
+            foreach (string subDir in Directory.GetDirectories(sourceDir))
+            {
+                var info = new DirectoryInfo(subDir);
+                if ((info.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                CopyDirectoryRecursive(subDir, Path.Combine(destinationDir, info.Name));
             }
         }
 

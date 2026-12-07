@@ -9,7 +9,8 @@
         ResizeMode="NoResize"
         Background="{DynamicResource ThemeWindowBackgroundBrush}"
         Foreground="#F8FAFC"
-        FontFamily="Segoe UI, sans-serif">
+        FontFamily="Segoe UI, sans-serif"
+        KeyDown="Window_KeyDown">
 
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="36"
@@ -290,7 +291,8 @@
                             </Grid.ColumnDefinitions>
                             <TextBox x:Name="TxtFolderName" Height="32" VerticalContentAlignment="Center" Padding="10,0"
                                      Background="#0B1120" Foreground="#F8FAFC" CaretBrush="#38BDF8"
-                                     BorderBrush="#334155" BorderThickness="1"/>
+                                     BorderBrush="#334155" BorderThickness="1"
+                                     KeyDown="TxtFolderName_KeyDown"/>
                             <Button Grid.Column="1" Content="Применить" Click="BtnRename_Click" Margin="8,0,0,0" Height="32"/>
                         </Grid>
                     </StackPanel>
@@ -313,22 +315,23 @@
                         <TextBlock Text="Содержимое" Style="{StaticResource SectionTitleStyle}"/>
                         <Border Background="#0B1120" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="2">
                             <ListBox x:Name="ListItems" MaxHeight="145" Background="Transparent" Foreground="#E2E8F0"
-                                     BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                     BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     SelectionChanged="ListItems_SelectionChanged">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
                                         <DockPanel>
                                             <TextBlock Text="{Binding DisplayName}" Foreground="#38BDF8" FontSize="12"/>
-                                            <TextBlock Text="{Binding Kind}" Foreground="#64748B" FontSize="10.5" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding KindDisplay}" Foreground="#64748B" FontSize="10.5" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                         </DockPanel>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
                             </ListBox>
                         </Border>
-                        <TextBlock x:Name="TxtEmptyHint" Text="Контейнер пуст. Элементы добавляются перетаскиванием (Drag &amp; Drop)."
+                        <TextBlock x:Name="TxtEmptyHint" Text="Контейнер пуст. Нажмите «Добавить файлы...», чтобы добавить элементы."
                                    Foreground="#64748B" FontSize="11" FontStyle="Italic" TextWrapping="Wrap" Margin="0,6,0,0"/>
                         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                             <Button Content="Добавить файлы..." Click="BtnAddFiles_Click" Margin="0,0,8,0"/>
-                            <Button Content="Удалить выбранный" Click="BtnDeleteItem_Click" Style="{StaticResource DangerButtonStyle}"/>
+                            <Button x:Name="BtnDeleteItem" Content="Удалить выбранный" Click="BtnDeleteItem_Click" Style="{StaticResource DangerButtonStyle}" IsEnabled="False"/>
                         </StackPanel>
                     </StackPanel>
                 </Border>

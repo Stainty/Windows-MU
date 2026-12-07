@@ -9,6 +9,7 @@ namespace FastFolders.Core.Database
     public class DatabaseManager
     {
         private readonly string _connectionString;
+        private readonly object _writeLock = new();
 
         public string DatabasePath { get; }
 
@@ -18,17 +19,29 @@ namespace FastFolders.Core.Database
             var builder = new SqliteConnectionStringBuilder
             {
                 DataSource = dbPath,
-                Mode = SqliteOpenMode.ReadWriteCreate
+                Mode = SqliteOpenMode.ReadWriteCreate,
+                DefaultTimeout = 5
             };
             _connectionString = builder.ConnectionString;
         }
 
+        private SqliteConnection OpenConnection()
+        {
+            var connection = new SqliteConnection(_connectionString);
+            connection.Open();
+            using var pragma = connection.CreateCommand();
+            pragma.CommandText = "PRAGMA busy_timeout = 5000;";
+            pragma.ExecuteNonQuery();
+            return connection;
+        }
+
         public void InitializeSchema()
         {
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
+            lock (_writeLock)
+            {
+                using var connection = OpenConnection();
 
-            using var cmd = connection.CreateCommand();
+                using var cmd = connection.CreateCommand();
             cmd.CommandText = @"
                 PRAGMA journal_mode = WAL;
 
@@ -66,7 +79,8 @@ namespace FastFolders.Core.Database
                     ErrorMessage TEXT
                 );
             ";
-            cmd.ExecuteNonQuery();
+                cmd.ExecuteNonQuery();
+            }
         }
 
         public List<FolderModel> GetAllFolders()
@@ -236,17 +250,36 @@ namespace FastFolders.Core.Database
 
         public void DeleteFolder(string folderId)
         {
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
+            lock (_writeLock)
+            {
+                using var connection = OpenConnection();
+                using var tx = connection.BeginTransaction();
 
-            using var cmd = connection.CreateCommand();
-            // Items are preserved (FolderId becomes NULL due to ON DELETE SET NULL or explicit update)
-            cmd.CommandText = @"
-                UPDATE Items SET FolderId = NULL WHERE FolderId = $id;
-                DELETE FROM Folders WHERE Id = $id;
-            ";
-            cmd.Parameters.AddWithValue("$id", folderId);
-            cmd.ExecuteNonQuery();
+                using var cmd = connection.CreateCommand();
+                cmd.Transaction = tx;
+                // Items are preserved (FolderId becomes NULL due to ON DELETE SET NULL or explicit update)
+                cmd.CommandText = @"
+                    UPDATE Items SET FolderId = NULL WHERE FolderId = $id;
+                    DELETE FROM Folders WHERE Id = $id;
+                ";
+                cmd.Parameters.AddWithValue("$id", folderId);
+                cmd.ExecuteNonQuery();
+                tx.Commit();
+            }
+        }
+
+        public void SetItemMissing(string itemId, bool isMissing)
+        {
+            lock (_writeLock)
+            {
+                using var connection = OpenConnection();
+
+                using var cmd = connection.CreateCommand();
+                cmd.CommandText = "UPDATE Items SET IsMissing = $isMissing WHERE Id = $id";
+                cmd.Parameters.AddWithValue("$isMissing", isMissing ? 1 : 0);
+                cmd.Parameters.AddWithValue("$id", itemId);
+                cmd.ExecuteNonQuery();
+            }
         }
 
         public void InsertItem(ItemModel item)
