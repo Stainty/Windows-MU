@@ -130,6 +130,7 @@ namespace FastFolders.App.Views
         const int WS_EX_TOOLWINDOW = 0x00000080;
 
         private LibraryManager? _library;
+        private bool _openItemOnSingleClick = false;
         public event Action<string>? FolderContentsChanged;
 
         public HoverPanelWindow(LibraryManager? library = null)
@@ -137,6 +138,8 @@ namespace FastFolders.App.Views
             _library = library;
             InitializeComponent();
             ItemsList.ItemsSource = Items;
+            _openItemOnSingleClick = ConfigManager.LoadConfig().OpenItemOnSingleClick;
+            ConfigManager.ConfigSaved += cfg => _openItemOnSingleClick = cfg.OpenItemOnSingleClick;
         }
 
         public void SetLibrary(LibraryManager library)
@@ -950,7 +953,7 @@ namespace FastFolders.App.Views
 
             if (sender is FrameworkElement element && element.DataContext is FolderItemViewModel item)
             {
-                if (e.ClickCount == 2)
+                if (!_openItemOnSingleClick && e.ClickCount == 2)
                 {
                     OpenItem(item);
                     e.Handled = true;
@@ -1070,11 +1073,27 @@ namespace FastFolders.App.Views
 
                 if (!ctrl && !shift)
                 {
-                    foreach (var it in Items)
+                    if (_openItemOnSingleClick)
                     {
-                        it.IsSelected = (it == item);
+                        int selectedCount = Items.Count(i => i.IsSelected);
+                        if (selectedCount > 1)
+                        {
+                            foreach (var it in Items) it.IsSelected = (it == item);
+                            _lastAnchorItem = item;
+                        }
+                        else
+                        {
+                            OpenItem(item);
+                        }
                     }
-                    _lastAnchorItem = item;
+                    else
+                    {
+                        foreach (var it in Items)
+                        {
+                            it.IsSelected = (it == item);
+                        }
+                        _lastAnchorItem = item;
+                    }
                 }
             }
         }

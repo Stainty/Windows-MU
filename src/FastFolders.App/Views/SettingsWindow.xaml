@@ -272,7 +272,7 @@
                         <TextBlock Text="Система и анимация" Style="{StaticResource SectionTitleStyle}"/>
                         <CheckBox x:Name="ChkAutoStart" Content="Запускать FastFolders при входе в Windows" Click="ChkAutoStart_Click" Margin="0,0,0,8"/>
                         <CheckBox x:Name="ChkTaskScheduler" Content="Запускать через Планировщик задач Windows (вместо реестра)" Click="ChkTaskScheduler_Click" Margin="20,0,0,12"/>
-                        <DockPanel>
+                        <DockPanel Margin="0,0,0,12">
                             <TextBlock Text="Появление панели при наведении:" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" Margin="0,0,12,0"/>
                             <ComboBox x:Name="CmbHoverAnimation" SelectionChanged="CmbHoverAnimation_SelectionChanged" HorizontalAlignment="Right" MinWidth="220">
                                 <ComboBoxItem Tag="0" Content="Мгновенно (без анимации)"/>
@@ -280,6 +280,13 @@
                                 <ComboBoxItem Tag="150" Content="Плавно (150 мс)"/>
                                 <ComboBoxItem Tag="250" Content="Мягко (250 мс)"/>
                                 <ComboBoxItem Tag="350" Content="Медленно (350 мс)"/>
+                            </ComboBox>
+                        </DockPanel>
+                        <DockPanel>
+                            <TextBlock Text="Открытие элементов в панели:" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                            <ComboBox x:Name="CmbOpenItemMode" SelectionChanged="CmbOpenItemMode_SelectionChanged" HorizontalAlignment="Right" MinWidth="220">
+                                <ComboBoxItem Tag="double" Content="Двойной клик"/>
+                                <ComboBoxItem Tag="single" Content="Одиночный клик"/>
                             </ComboBox>
                         </DockPanel>
                     </StackPanel>

@@ -59,6 +59,16 @@ namespace FastFolders.App.Views
                     CmbHoverAnimation.SelectedIndex = 0;
                 }
 
+                string targetOpenTag = config.OpenItemOnSingleClick ? "single" : "double";
+                foreach (System.Windows.Controls.ComboBoxItem item in CmbOpenItemMode.Items)
+                {
+                    if (string.Equals(item.Tag?.ToString(), targetOpenTag, StringComparison.OrdinalIgnoreCase))
+                    {
+                        CmbOpenItemMode.SelectedItem = item;
+                        break;
+                    }
+                }
+
                 if (LibraryManager.CheckLibraryAvailability(config.LibraryPath, out string err))
                 {
                     TxtStatus.Text = "Подключено и доступно";
@@ -191,6 +201,17 @@ namespace FastFolders.App.Views
             {
                 var config = ConfigManager.LoadConfig();
                 config.HoverFadeDurationMs = ms;
+                ConfigManager.SaveConfig(config);
+            }
+        }
+
+        private void CmbOpenItemMode_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            if (_isLoadingSettings) return;
+            if (CmbOpenItemMode.SelectedItem is System.Windows.Controls.ComboBoxItem item)
+            {
+                var config = ConfigManager.LoadConfig();
+                config.OpenItemOnSingleClick = string.Equals(item.Tag?.ToString(), "single", StringComparison.OrdinalIgnoreCase);
                 ConfigManager.SaveConfig(config);
             }
         }

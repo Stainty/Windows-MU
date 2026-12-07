@@ -14,6 +14,7 @@ namespace FastFolders.Core.Storage
         public bool UseTaskSchedulerAutoStart { get; set; } = false;
         public bool HasShownStartupTip { get; set; } = false;
         public int HoverFadeDurationMs { get; set; } = 0;
+        public bool OpenItemOnSingleClick { get; set; } = false;
         public DateTime LastUpdated { get; set; } = DateTime.UtcNow;
     }
 
