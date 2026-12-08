@@ -64,7 +64,23 @@ public sealed class PresetHotkeyBinding
             return $"Num{key - Key.NumPad0}";
         }
 
-        return key != Key.None ? key.ToString() : $"VK_{vk:X2}";
+        return key switch
+        {
+            Key.OemPlus => "+",
+            Key.OemMinus => "-",
+            Key.OemComma => ",",
+            Key.OemPeriod => ".",
+            Key.Oem1 => ";",
+            Key.Oem2 => "/",
+            Key.Oem3 => "`",
+            Key.Oem4 => "[",
+            Key.Oem5 => "\\",
+            Key.Oem6 => "]",
+            Key.Oem7 => "'",
+            Key.Space => "Space",
+            Key.None => $"VK_{vk:X2}",
+            _ => key.ToString()
+        };
     }
 }
 

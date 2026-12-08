@@ -69,19 +69,19 @@ public sealed class WindowDiscovery
         }
 
         // Отсекаем скрытые окна UWP и окна других виртуальных рабочих столов.
-        if (NativeMethods.DwmGetWindowAttribute(hwnd, NativeMethods.DWMWA_CLOAKED, out var cloaked, sizeof(int)) == 0 && cloaked != 0)
+        if (NativeMethods.DwmGetWindowAttribute(hwnd, NativeMethods.DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0)
         {
             return false;
         }
 
-        // Отсекаем вспомогательные окна и всплывающие диалоги.
+        // Отсекаем вспомогательные окна и всплывающие диалоги (но оставляем окна с WS_EX_APPWINDOW).
         var exStyle = NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GWL_EXSTYLE).ToInt64();
         if ((exStyle & NativeMethods.WS_EX_TOOLWINDOW) != 0 || (exStyle & NativeMethods.WS_EX_NOACTIVATE) != 0)
         {
             return false;
         }
 
-        if (NativeMethods.GetWindow(hwnd, NativeMethods.GW_OWNER) != IntPtr.Zero)
+        if ((exStyle & NativeMethods.WS_EX_APPWINDOW) == 0 && NativeMethods.GetWindow(hwnd, NativeMethods.GW_OWNER) != IntPtr.Zero)
         {
             return false;
         }
@@ -126,12 +126,34 @@ public sealed class WindowDiscovery
             _ => WindowShowState.Normal
         };
 
-        var monitor = _monitorService.GetMonitorForWindow(hwnd, monitors);
+        var monitor = isMinimized
+            ? _monitorService.GetMonitorForRect(placement.rcNormalPosition, monitors)
+            : _monitorService.GetMonitorForWindow(hwnd, monitors);
         var work = monitor?.WorkArea ?? new MonitorBounds(0, 0, 1920, 1080);
 
-        var sourceRect = (showState == WindowShowState.Normal && !isMinimized)
-            ? rect
-            : placement.rcNormalPosition;
+        NativeMethods.RECT sourceRect;
+        if (showState == WindowShowState.Normal && !isMinimized)
+        {
+            sourceRect = NativeMethods.DwmGetWindowAttribute(
+                hwnd,
+                NativeMethods.DWMWA_EXTENDED_FRAME_BOUNDS,
+                out NativeMethods.RECT dwmRect,
+                Marshal.SizeOf<NativeMethods.RECT>()) == 0 && dwmRect.Width > 0 && dwmRect.Height > 0
+                ? dwmRect
+                : rect;
+        }
+        else
+        {
+            // rcNormalPosition в WINDOWPLACEMENT задан в координатах рабочей области.
+            var normal = placement.rcNormalPosition;
+            sourceRect = new NativeMethods.RECT
+            {
+                Left = work.Left + normal.Left,
+                Top = work.Top + normal.Top,
+                Right = work.Left + normal.Right,
+                Bottom = work.Top + normal.Bottom
+            };
+        }
 
         var relBounds = ComputeRelativeBounds(sourceRect, work);
 

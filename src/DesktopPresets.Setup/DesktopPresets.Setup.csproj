@@ -7,6 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <PublishReadyToRun>true</PublishReadyToRun>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\DesktopPresets.App\Assets\app.ico</ApplicationIcon>
     <AssemblyName>DesktopPresets-Setup</AssemblyName>
     <RootNamespace>DesktopPresets.Setup</RootNamespace>

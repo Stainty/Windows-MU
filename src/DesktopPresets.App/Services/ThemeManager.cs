@@ -49,7 +49,7 @@ public static class ThemeManager
         SetBrush(res, "ThemeInnerPanelBorderBrush", "#1E293B");
         SetBrush(res, "ThemeTextPrimaryBrush", "#F8FAFC");
         SetBrush(res, "ThemeTextSecondaryBrush", "#94A3B8");
-        SetBrush(res, "ThemeTextMutedBrush", "#64748B");
+        SetBrush(res, "ThemeTextMutedBrush", "#8496AD");
         SetBrush(res, "ThemeInputBackgroundBrush", "#0B1120");
         SetBrush(res, "ThemeInputForegroundBrush", "#F8FAFC");
         SetBrush(res, "ThemeInputBorderBrush", "#334155");
@@ -68,12 +68,19 @@ public static class ThemeManager
         SetBrush(res, "ThemeScrollBarThumbHoverBrush", "#475569");
         SetBrush(res, "ThemeScrollBarThumbDraggingBrush", "#64748B");
 
-        res[SystemColors.WindowBrushKey] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0B1120"));
-        res[SystemColors.WindowTextBrushKey] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8FAFC"));
-        res[SystemColors.HighlightBrushKey] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#26354A"));
-        res[SystemColors.HighlightTextBrushKey] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8FAFC"));
-        res[SystemColors.InactiveSelectionHighlightBrushKey] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E293B"));
-        res[SystemColors.InactiveSelectionHighlightTextBrushKey] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8FAFC"));
+        res[SystemColors.WindowBrushKey] = CreateFrozenSolidBrush("#0B1120");
+        res[SystemColors.WindowTextBrushKey] = CreateFrozenSolidBrush("#F8FAFC");
+        res[SystemColors.HighlightBrushKey] = CreateFrozenSolidBrush("#26354A");
+        res[SystemColors.HighlightTextBrushKey] = CreateFrozenSolidBrush("#F8FAFC");
+        res[SystemColors.InactiveSelectionHighlightBrushKey] = CreateFrozenSolidBrush("#1E293B");
+        res[SystemColors.InactiveSelectionHighlightTextBrushKey] = CreateFrozenSolidBrush("#F8FAFC");
+    }
+
+    private static SolidColorBrush CreateFrozenSolidBrush(string hex)
+    {
+        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        brush.Freeze();
+        return brush;
     }
 
     private static LinearGradientBrush CreateSoftGradient(params (string Hex, double Offset)[] stops)
@@ -95,12 +102,15 @@ public static class ThemeManager
 
     private static void SetBrush(ResourceDictionary res, string key, string hex)
     {
-        var color = (Color)ColorConverter.ConvertFromString(hex);
-        res[key] = new SolidColorBrush(color);
+        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        brush.Freeze();
+        res[key] = brush;
     }
 
     private static void SetColorBrush(ResourceDictionary res, string key, Color color)
     {
-        res[key] = new SolidColorBrush(color);
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        res[key] = brush;
     }
 }

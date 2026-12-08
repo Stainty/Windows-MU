@@ -48,7 +48,7 @@ public sealed class UrlLaunchService
                     UseShellExecute = true
                 };
                 using var process = Process.Start(psi);
-                return new ActionExecutionResult(true, $"Открыто в браузере по умолчанию: {uri.AbsoluteUri}", process?.Id);
+                return new ActionExecutionResult(true, $"Открыто в браузере по умолчанию: {uri.AbsoluteUri}", TryGetProcessId(process));
             }
 
             var browserExe = FindBrowserExecutable(action.Browser);
@@ -70,7 +70,7 @@ public sealed class UrlLaunchService
             return new ActionExecutionResult(
                 true,
                 $"Открыто в {GetBrowserDisplayName(action.Browser)}: {uri.AbsoluteUri}",
-                browserProcess?.Id);
+                TryGetProcessId(browserProcess));
         }
         catch (Exception ex)
         {
@@ -93,9 +93,15 @@ public sealed class UrlLaunchService
             return null;
         }
 
-        foreach (var root in new[] { Registry.CurrentUser, Registry.LocalMachine })
+        foreach (var (hive, view) in new[]
         {
-            using var appPathKey = root.OpenSubKey($@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exeName}");
+            (RegistryHive.CurrentUser, RegistryView.Default),
+            (RegistryHive.LocalMachine, RegistryView.Registry64),
+            (RegistryHive.LocalMachine, RegistryView.Registry32)
+        })
+        {
+            using var baseKey = RegistryKey.OpenBaseKey(hive, view);
+            using var appPathKey = baseKey.OpenSubKey($@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exeName}");
             if (appPathKey?.GetValue(null) is string appPath)
             {
                 var cleaned = CleanCommandPath(appPath);
@@ -106,11 +112,17 @@ public sealed class UrlLaunchService
             }
         }
 
-        foreach (var root in new[] { Registry.CurrentUser, Registry.LocalMachine })
+        foreach (var (hive, view) in new[]
         {
+            (RegistryHive.CurrentUser, RegistryView.Default),
+            (RegistryHive.LocalMachine, RegistryView.Registry64),
+            (RegistryHive.LocalMachine, RegistryView.Registry32)
+        })
+        {
+            using var baseKey = RegistryKey.OpenBaseKey(hive, view);
             foreach (var smKeyName in startMenuKeys)
             {
-                using var cmdKey = root.OpenSubKey($@"SOFTWARE\Clients\StartMenuInternet\{smKeyName}\shell\open\command");
+                using var cmdKey = baseKey.OpenSubKey($@"SOFTWARE\Clients\StartMenuInternet\{smKeyName}\shell\open\command");
                 if (cmdKey?.GetValue(null) is string cmdValue)
                 {
                     var cleaned = CleanCommandPath(cmdValue);
@@ -146,6 +158,29 @@ public sealed class UrlLaunchService
             }
         }
 
+        var exeIdx = trimmed.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+        if (exeIdx > 0)
+        {
+            return trimmed[..(exeIdx + 4)].Trim('"');
+        }
+
         return trimmed.Trim('"');
+    }
+
+    private static int? TryGetProcessId(Process? process)
+    {
+        if (process is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return process.Id;
+        }
+        catch
+        {
+            return null;
+        }
     }
 }

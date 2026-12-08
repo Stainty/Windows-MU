@@ -110,19 +110,32 @@ public partial class LaunchActionDialog : Window
         var kind = KindCombo.SelectedValue is LaunchActionKind k ? k : LaunchActionKind.Exe;
         var dialog = new OpenFileDialog
         {
-            Title = kind == LaunchActionKind.Bat ? "Выберите BAT-файл" : "Выберите приложение (.exe)",
+            Title = kind == LaunchActionKind.Bat ? "Выберите BAT-файл" : "Выберите приложение (.exe / .lnk)",
             Filter = kind == LaunchActionKind.Bat
                 ? "Пакетные файлы (*.bat;*.cmd)|*.bat;*.cmd|Все файлы (*.*)|*.*"
-                : "Приложения (*.exe)|*.exe|Все файлы (*.*)|*.*",
+                : "Приложения и ярлыки (*.exe;*.lnk)|*.exe;*.lnk|Все файлы (*.*)|*.*",
             CheckFileExists = true
         };
 
         if (dialog.ShowDialog(this) == true)
         {
-            PathTextBox.Text = dialog.FileName;
+            var chosen = dialog.FileName;
+            if (kind == LaunchActionKind.Exe &&
+                string.Equals(Path.GetExtension(chosen), ".lnk", StringComparison.OrdinalIgnoreCase))
+            {
+                var (ok, resolved, err) = ShortcutResolver.ResolveExecutablePath(chosen);
+                if (!ok)
+                {
+                    AppMessageBox.Show(err ?? "Не удалось прочитать ярлык.", Title, MessageBoxButton.OK, MessageBoxImage.Warning, this);
+                    return;
+                }
+                chosen = resolved;
+            }
+
+            PathTextBox.Text = chosen;
             if (string.IsNullOrWhiteSpace(WorkingDirTextBox.Text))
             {
-                WorkingDirTextBox.Text = Path.GetDirectoryName(dialog.FileName) ?? string.Empty;
+                WorkingDirTextBox.Text = Path.GetDirectoryName(chosen) ?? string.Empty;
             }
         }
     }

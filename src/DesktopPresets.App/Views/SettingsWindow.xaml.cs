@@ -141,13 +141,26 @@ public partial class SettingsWindow : Window
 
     private void OnHotkeyBoxPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        e.Handled = true;
         if (sender is not TextBox { Tag: HotkeyRow row } tb)
         {
             return;
         }
 
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var key = e.Key switch
+        {
+            Key.System => e.SystemKey,
+            Key.ImeProcessed => e.ImeProcessedKey,
+            _ => e.Key
+        };
+
+        var mods = GetCurrentModifiers();
+        if (key == Key.Tab && mods == 0)
+        {
+            e.Handled = false;
+            return;
+        }
+
+        e.Handled = true;
 
         if (key == Key.Escape)
         {
@@ -156,7 +169,6 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        var mods = GetCurrentModifiers();
         if (mods == 0 && key is Key.Back or Key.Delete)
         {
             row.Modifiers = 0;
@@ -308,9 +320,7 @@ public partial class SettingsWindow : Window
             if (ok)
             {
                 _fastStartupEnabled = true;
-                _settings.AutoStartEnabled = false;
                 AutoStartCheckBox.IsChecked = false;
-                _settingsService.Save(_settings);
 
                 UpdateFastStartupUi();
                 UpdateBehaviorEnabledState();

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using DesktopPresets.App.Models;
 using DesktopPresets.App.Win32;
@@ -12,6 +13,7 @@ public sealed class ActivationCoordinator
     private static readonly TimeSpan DefaultWindowWaitTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(300);
 
+    private readonly SemaphoreSlim _activationLock = new(1, 1);
     private readonly MonitorService _monitorService = new();
     private readonly WindowDiscovery _windowDiscovery = new();
     private readonly WindowIdentityMatcher _matcher = new();
@@ -19,22 +21,71 @@ public sealed class ActivationCoordinator
     private readonly ProcessLaunchService _processLaunchService = new();
     private readonly UrlLaunchService _urlLaunchService = new();
 
+    public bool IsActivating => _activationLock.CurrentCount == 0;
+
     public async Task<ActivationReport> ActivateAsync(
         Preset preset,
         IProgress<string>? progress,
         CancellationToken cancellationToken)
     {
+        if (!await _activationLock.WaitAsync(0, CancellationToken.None))
+        {
+            return new ActivationReport
+            {
+                PresetName = preset.Name,
+                WasCancelled = false,
+                ActionResults =
+                [
+                    new ActionStepResult(preset.Name, LaunchActionKind.Exe, ActionStepStatus.Failed, "Другая активация пресета уже выполняется.")
+                ]
+            };
+        }
+
+        try
+        {
+            return await ActivateInternalAsync(preset, progress, cancellationToken);
+        }
+        finally
+        {
+            _activationLock.Release();
+        }
+    }
+
+    private async Task<ActivationReport> ActivateInternalAsync(
+        Preset preset,
+        IProgress<string>? progress,
+        CancellationToken cancellationToken)
+    {
+        var launchActions = preset.LaunchActions.ToList();
+        var windows = preset.Windows.ToList();
         var actionResults = new List<ActionStepResult>();
         var wasCancelled = false;
 
-        LoggingService.Info($"Начата активация пресета '{preset.Name}' (действий: {preset.LaunchActions.Count}, окон: {preset.Windows.Count}).");
+        LoggingService.Info($"Начата активация пресета '{preset.Name}' (действий: {launchActions.Count}, окон: {windows.Count}).");
 
-        var monitors = await Task.Run(() => _monitorService.GetMonitors(), cancellationToken);
-        var initialWindows = await Task.Run(() => _windowDiscovery.DiscoverUserWindows(), cancellationToken);
+        IReadOnlyList<MonitorInfoItem> monitors;
+        IReadOnlyList<DiscoveredWindow> initialWindows;
+        HashSet<string> runningProcessPaths;
+
+        try
+        {
+            monitors = await Task.Run(() => _monitorService.GetMonitors(), cancellationToken);
+            initialWindows = await Task.Run(() => _windowDiscovery.DiscoverUserWindows(), cancellationToken);
+            runningProcessPaths = await Task.Run(GetRunningProcessPaths, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return new ActivationReport
+            {
+                PresetName = preset.Name,
+                WasCancelled = true
+            };
+        }
+
         var launchedExePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         // 1. Последовательно выполняем LaunchActions.
-        foreach (var action in preset.LaunchActions)
+        foreach (var action in launchActions)
         {
             if (cancellationToken.IsCancellationRequested)
             {
@@ -45,28 +96,49 @@ public sealed class ActivationCoordinator
 
             progress?.Report($"Выполняется: {action.TitleDisplay} ({action.KindDisplay})…");
 
-            if (action.Kind == LaunchActionKind.Exe)
+            try
             {
-                var alreadyRunning = action.LaunchIfMissing &&
-                    !string.IsNullOrWhiteSpace(action.Path) &&
-                    initialWindows.Any(w => string.Equals(w.ExecutablePath, action.Path, StringComparison.OrdinalIgnoreCase));
-
-                if (alreadyRunning)
+                if (action.Kind == LaunchActionKind.Exe)
                 {
+                    var alreadyRunning = action.LaunchIfMissing &&
+                        !string.IsNullOrWhiteSpace(action.Path) &&
+                        IsApplicationAlreadyRunning(action.Path, initialWindows, runningProcessPaths);
+
+                    if (alreadyRunning)
+                    {
+                        actionResults.Add(new ActionStepResult(
+                            action.TitleDisplay,
+                            action.Kind,
+                            ActionStepStatus.ReusedExisting,
+                            "Приложение уже запущено — повторный запуск пропущен."));
+                    }
+                    else
+                    {
+                        var res = await Task.Run(() => _processLaunchService.Launch(action), cancellationToken);
+                        if (res.Success && !string.IsNullOrWhiteSpace(action.Path))
+                        {
+                            launchedExePaths.Add(action.Path);
+                        }
+
+                        actionResults.Add(new ActionStepResult(
+                            action.TitleDisplay,
+                            action.Kind,
+                            res.Success ? ActionStepStatus.Executed : ActionStepStatus.Failed,
+                            res.Message));
+                    }
+                }
+                else if (action.Kind == LaunchActionKind.Bat)
+                {
+                    var res = await Task.Run(() => _processLaunchService.Launch(action), cancellationToken);
                     actionResults.Add(new ActionStepResult(
                         action.TitleDisplay,
                         action.Kind,
-                        ActionStepStatus.ReusedExisting,
-                        "Приложение уже открыто — повторный запуск пропущен."));
+                        res.Success ? ActionStepStatus.Executed : ActionStepStatus.Failed,
+                        res.Message));
                 }
-                else
+                else if (action.Kind == LaunchActionKind.Url)
                 {
-                    var res = await Task.Run(() => _processLaunchService.Launch(action), cancellationToken);
-                    if (res.Success && !string.IsNullOrWhiteSpace(action.Path))
-                    {
-                        launchedExePaths.Add(action.Path);
-                    }
-
+                    var res = await Task.Run(() => _urlLaunchService.Launch(action), cancellationToken);
                     actionResults.Add(new ActionStepResult(
                         action.TitleDisplay,
                         action.Kind,
@@ -74,23 +146,11 @@ public sealed class ActivationCoordinator
                         res.Message));
                 }
             }
-            else if (action.Kind == LaunchActionKind.Bat)
+            catch (OperationCanceledException)
             {
-                var res = await Task.Run(() => _processLaunchService.Launch(action), cancellationToken);
-                actionResults.Add(new ActionStepResult(
-                    action.TitleDisplay,
-                    action.Kind,
-                    res.Success ? ActionStepStatus.Executed : ActionStepStatus.Failed,
-                    res.Message));
-            }
-            else if (action.Kind == LaunchActionKind.Url)
-            {
-                var res = await Task.Run(() => _urlLaunchService.Launch(action), cancellationToken);
-                actionResults.Add(new ActionStepResult(
-                    action.TitleDisplay,
-                    action.Kind,
-                    res.Success ? ActionStepStatus.Executed : ActionStepStatus.Failed,
-                    res.Message));
+                wasCancelled = true;
+                actionResults.Add(new ActionStepResult(action.TitleDisplay, action.Kind, ActionStepStatus.Cancelled, "Отменено пользователем."));
+                break;
             }
 
             if (action.DelayAfterMs > 0)
@@ -110,7 +170,7 @@ public sealed class ActivationCoordinator
         // 2. Дозапуск отсутствующих EXE из списка окон (если для них не было отдельного LaunchAction).
         if (!wasCancelled)
         {
-            foreach (var spec in preset.Windows)
+            foreach (var spec in windows)
             {
                 if (cancellationToken.IsCancellationRequested)
                 {
@@ -123,21 +183,14 @@ public sealed class ActivationCoordinator
                     continue;
                 }
 
-                // Если окно уже привязано к действию из LaunchActions (например, steam.exe или .bat), не запускаем его повторно по ExecutablePath окна.
                 if (!string.IsNullOrWhiteSpace(spec.LaunchActionId) &&
-                    preset.LaunchActions.Any(a => a.Id == spec.LaunchActionId))
+                    launchActions.Any(a => a.Id == spec.LaunchActionId))
                 {
                     continue;
                 }
 
-                if (launchedExePaths.Contains(spec.ExecutablePath))
-                {
-                    continue;
-                }
-
-                var alreadyOpen = initialWindows.Any(w =>
-                    string.Equals(w.ExecutablePath, spec.ExecutablePath, StringComparison.OrdinalIgnoreCase));
-                if (alreadyOpen)
+                if (launchedExePaths.Contains(spec.ExecutablePath) ||
+                    IsApplicationAlreadyRunning(spec.ExecutablePath, initialWindows, runningProcessPaths))
                 {
                     continue;
                 }
@@ -152,19 +205,27 @@ public sealed class ActivationCoordinator
                     LaunchIfMissing = true
                 };
 
-                var res = await Task.Run(() => _processLaunchService.Launch(fallbackAction), cancellationToken);
-                launchedExePaths.Add(spec.ExecutablePath);
-                actionResults.Add(new ActionStepResult(
-                    spec.DisplayName,
-                    LaunchActionKind.Exe,
-                    res.Success ? ActionStepStatus.Executed : ActionStepStatus.Failed,
-                    res.Message));
+                try
+                {
+                    var res = await Task.Run(() => _processLaunchService.Launch(fallbackAction), cancellationToken);
+                    launchedExePaths.Add(spec.ExecutablePath);
+                    actionResults.Add(new ActionStepResult(
+                        spec.DisplayName,
+                        LaunchActionKind.Exe,
+                        res.Success ? ActionStepStatus.Executed : ActionStepStatus.Failed,
+                        res.Message));
+                }
+                catch (OperationCanceledException)
+                {
+                    wasCancelled = true;
+                    break;
+                }
             }
         }
 
         // 3. Ограниченное ожидание появления целевых окон и размещение.
         var windowResults = new List<WindowRestoreItemResult>();
-        if (!wasCancelled && preset.Windows.Count > 0)
+        if (!wasCancelled && windows.Count > 0)
         {
             progress?.Report("Ожидание появления окон…");
             IReadOnlyList<WindowMatchResult> finalMatches = [];
@@ -173,10 +234,10 @@ public sealed class ActivationCoordinator
             while (true)
             {
                 var liveWindows = await Task.Run(() => _windowDiscovery.DiscoverUserWindows(), CancellationToken.None);
-                finalMatches = _matcher.Match(preset.Windows, liveWindows);
+                finalMatches = _matcher.Match(windows, liveWindows);
 
-                var allFound = finalMatches.All(m => m.Status != WindowMatchStatus.NotFound);
-                if (allFound || DateTime.UtcNow >= deadline || cancellationToken.IsCancellationRequested)
+                var allResolved = finalMatches.All(m => m.Status is WindowMatchStatus.Matched or WindowMatchStatus.AccessDenied);
+                if (allResolved || DateTime.UtcNow >= deadline || cancellationToken.IsCancellationRequested)
                 {
                     if (cancellationToken.IsCancellationRequested)
                     {
@@ -214,5 +275,68 @@ public sealed class ActivationCoordinator
             ActionResults = actionResults,
             WindowResults = windowResults
         };
+    }
+
+    private static bool IsApplicationAlreadyRunning(
+        string exePath,
+        IReadOnlyList<DiscoveredWindow> initialWindows,
+        HashSet<string> runningProcessPaths)
+    {
+        if (initialWindows.Any(w => string.Equals(w.ExecutablePath, exePath, StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        if (runningProcessPaths.Contains(exePath))
+        {
+            return true;
+        }
+
+        var fileName = Path.GetFileNameWithoutExtension(exePath);
+        if (string.Equals(fileName, "steam", StringComparison.OrdinalIgnoreCase) &&
+            runningProcessPaths.Any(p => string.Equals(Path.GetFileNameWithoutExtension(p), "steam", StringComparison.OrdinalIgnoreCase) ||
+                                         string.Equals(Path.GetFileNameWithoutExtension(p), "steamwebhelper", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static HashSet<string> GetRunningProcessPaths()
+    {
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var proc in Process.GetProcesses())
+        {
+            try
+            {
+                var hProcess = NativeMethods.OpenProcess(NativeMethods.PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)proc.Id);
+                if (hProcess != IntPtr.Zero)
+                {
+                    try
+                    {
+                        var buffer = new char[1024];
+                        var size = (uint)buffer.Length;
+                        if (NativeMethods.QueryFullProcessImageNameW(hProcess, 0, buffer, ref size))
+                        {
+                            paths.Add(new string(buffer, 0, (int)size));
+                        }
+                    }
+                    finally
+                    {
+                        NativeMethods.CloseHandle(hProcess);
+                    }
+                }
+            }
+            catch
+            {
+            }
+            finally
+            {
+                proc.Dispose();
+            }
+        }
+
+        return paths;
     }
 }

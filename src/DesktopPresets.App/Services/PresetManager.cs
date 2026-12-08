@@ -18,6 +18,7 @@ public sealed class PresetManager
     public IReadOnlyList<Preset> Presets => _presets;
 
     public event Action<Preset>? PresetCreated;
+    public event Action<Preset>? PresetDeleted;
 
     public IReadOnlyList<string> Load()
     {
@@ -171,6 +172,7 @@ public sealed class PresetManager
     {
         _repository.Delete(preset.Id);
         _presets.Remove(preset);
+        PresetDeleted?.Invoke(preset);
     }
 
     public void RemoveWindow(Preset preset, WindowSpec window)

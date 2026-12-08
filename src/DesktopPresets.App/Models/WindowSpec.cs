@@ -38,6 +38,19 @@ public sealed class WindowSpec
     public RelativeBounds WorkAreaRelativeBounds { get; set; } = new();
     public WindowShowState ShowState { get; set; } = WindowShowState.Normal;
     public bool AutoLaunchIfMissing { get; set; } = true;
+
+    [JsonIgnore]
+    public string ShowStateText => ShowState switch
+    {
+        WindowShowState.Maximized => "Максимизировано",
+        WindowShowState.Minimized => "Свёрнуто",
+        _ => "Обычное"
+    };
+
+    [JsonIgnore]
+    public string MonitorDisplay => string.IsNullOrWhiteSpace(MonitorDeviceName)
+        ? "Основной монитор"
+        : MonitorDeviceName.Replace(@"\\.\", "", StringComparison.Ordinal);
 }
 
 /// <summary>

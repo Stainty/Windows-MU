@@ -11,15 +11,16 @@
         Topmost="True"
         ShowInTaskbar="False"
         WindowStartupLocation="CenterScreen"
-        KeyDown="OnWindowKeyDown">
+        KeyDown="OnWindowKeyDown"
+        Deactivated="OnWindowDeactivated">
     <Border CornerRadius="16"
-            Background="#EE1E293B"
-            BorderBrush="#475569"
+            Background="{DynamicResource ThemeCardBackgroundBrush}"
+            BorderBrush="{DynamicResource ThemeCardBorderBrush}"
             BorderThickness="1"
             Padding="20"
-            Margin="12">
+            Margin="22">
         <Border.Effect>
-            <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.35" Color="Black"/>
+            <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.4" Color="Black"/>
         </Border.Effect>
 
         <StackPanel>
@@ -28,31 +29,25 @@
                     <TextBlock Text="Desktop Presets"
                                FontSize="17"
                                FontWeight="SemiBold"
-                               Foreground="#F8FAFC"/>
+                               Foreground="{DynamicResource ThemeTextPrimaryBrush}"/>
                     <TextBlock x:Name="SubtitleText"
-                               Text="Выберите рабочее пространство"
+                               Text="Выберите рабочее пространство (клавиши 1–9)"
                                FontSize="12"
-                               Foreground="#94A3B8"
+                               Foreground="{DynamicResource ThemeTextSecondaryBrush}"
                                Margin="0,2,0,0"/>
                 </StackPanel>
 
                 <Button DockPanel.Dock="Right"
-                        Content="✕"
                         Width="30"
                         Height="30"
                         MinHeight="0"
                         Padding="0"
-                        FontSize="13"
-                        Foreground="#CBD5E1"
-                        Background="#22FFFFFF"
-                        BorderThickness="0"
                         VerticalAlignment="Top"
-                        Click="OnCloseClick">
-                    <Button.Resources>
-                        <Style TargetType="Border">
-                            <Setter Property="CornerRadius" Value="8"/>
-                        </Style>
-                    </Button.Resources>
+                        Click="OnCloseClick"
+                        ToolTip="Закрыть (Esc)">
+                    <Path Data="M 0,0 L 9,9 M 9,0 L 0,9"
+                          Stroke="{DynamicResource ThemeTextSecondaryBrush}"
+                          StrokeThickness="1.4"/>
                 </Button>
             </DockPanel>
 
@@ -71,12 +66,13 @@
                                 Click="OnPresetButtonClick"
                                 HorizontalContentAlignment="Left"
                                 VerticalContentAlignment="Center"
-                                Foreground="#F8FAFC"
-                                BorderBrush="#4494A3B8"
+                                Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                BorderBrush="{DynamicResource ThemeCardBorderBrush}"
                                 BorderThickness="1">
                             <Button.Style>
                                 <Style TargetType="Button">
-                                    <Setter Property="Background" Value="#26FFFFFF"/>
+                                    <Setter Property="Background" Value="{DynamicResource ThemeInnerPanelBackgroundBrush}"/>
+                                    <Setter Property="Cursor" Value="Hand"/>
                                     <Setter Property="Template">
                                         <Setter.Value>
                                             <ControlTemplate TargetType="Button">
@@ -90,11 +86,14 @@
                                                 </Border>
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="CardBorder" Property="Background" Value="#403B82F6"/>
-                                                        <Setter TargetName="CardBorder" Property="BorderBrush" Value="#93C5FD"/>
+                                                        <Setter TargetName="CardBorder" Property="Background" Value="{DynamicResource ThemeListBoxItemHoverBrush}"/>
+                                                        <Setter TargetName="CardBorder" Property="BorderBrush" Value="{DynamicResource ThemePrimaryButtonBorderBrush}"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsKeyboardFocused" Value="True">
+                                                        <Setter TargetName="CardBorder" Property="BorderBrush" Value="{DynamicResource ThemePrimaryButtonBorderBrush}"/>
                                                     </Trigger>
                                                     <Trigger Property="IsPressed" Value="True">
-                                                        <Setter TargetName="CardBorder" Property="Background" Value="#602563EB"/>
+                                                        <Setter TargetName="CardBorder" Property="Background" Value="{DynamicResource ThemePrimaryButtonBgBrush}"/>
                                                     </Trigger>
                                                 </ControlTemplate.Triggers>
                                             </ControlTemplate>
@@ -107,9 +106,9 @@
                                            FontSize="14"
                                            FontWeight="SemiBold"
                                            TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Text="{Binding SummaryText}"
-                                           FontSize="11"
-                                           Foreground="#CBD5E1"
+                                <TextBlock Text="{Binding QuickSelectorSubtitle}"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"
                                            Margin="0,4,0,0"
                                            TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
@@ -120,7 +119,7 @@
 
             <TextBlock x:Name="EmptyHintText"
                        Text="Пока нет сохранённых пресетов. Откройте «Все пресеты» или создайте пресет из рабочего стола."
-                       Foreground="#CBD5E1"
+                       Foreground="{DynamicResource ThemeTextSecondaryBrush}"
                        FontSize="12"
                        TextWrapping="Wrap"
                        Margin="4,8,4,8"
@@ -129,35 +128,17 @@
             <DockPanel Margin="0,14,0,0" LastChildFill="False">
                 <Button DockPanel.Dock="Left"
                         Content="Все пресеты"
-                        Foreground="#E2E8F0"
-                        Background="#22FFFFFF"
-                        BorderBrush="#3394A3B8"
-                        BorderThickness="1"
                         Padding="12,6"
-                        Click="OnShowAllPresetsClick">
-                    <Button.Resources>
-                        <Style TargetType="Border">
-                            <Setter Property="CornerRadius" Value="8"/>
-                        </Style>
-                    </Button.Resources>
-                </Button>
+                        Click="OnShowAllPresetsClick"/>
 
                 <Button x:Name="CancelButton"
                         DockPanel.Dock="Right"
                         Content="Отменить запуск"
                         Foreground="#FCA5A5"
-                        Background="#22EF4444"
-                        BorderBrush="#44EF4444"
-                        BorderThickness="1"
+                        BorderBrush="#7F1D1D"
                         Padding="12,6"
                         Visibility="Collapsed"
-                        Click="OnCancelClick">
-                    <Button.Resources>
-                        <Style TargetType="Border">
-                            <Setter Property="CornerRadius" Value="8"/>
-                        </Style>
-                    </Button.Resources>
-                </Button>
+                        Click="OnCancelClick"/>
             </DockPanel>
         </StackPanel>
     </Border>

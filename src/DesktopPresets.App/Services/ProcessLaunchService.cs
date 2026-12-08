@@ -18,14 +18,15 @@ public sealed class ProcessLaunchService
             return new ActionExecutionResult(false, "Не указан путь к файлу.");
         }
 
-        if (!File.Exists(action.Path))
+        var resolvedPath = ResolveExecutableOrFile(action.Path.Trim());
+        if (resolvedPath is null)
         {
             return new ActionExecutionResult(false, $"Файл не найден: {action.Path}");
         }
 
         var workingDir = !string.IsNullOrWhiteSpace(action.WorkingDirectory)
             ? action.WorkingDirectory.Trim()
-            : Path.GetDirectoryName(action.Path) ?? string.Empty;
+            : Path.GetDirectoryName(resolvedPath) ?? string.Empty;
 
         if (!string.IsNullOrWhiteSpace(workingDir) && !Directory.Exists(workingDir))
         {
@@ -35,21 +36,47 @@ public sealed class ProcessLaunchService
         try
         {
             var startInfo = action.Kind == LaunchActionKind.Bat
-                ? CreateBatStartInfo(action.Path, action.Arguments, workingDir, action.WindowStyle)
-                : CreateExeStartInfo(action.Path, action.Arguments, workingDir, action.WindowStyle);
+                ? CreateBatStartInfo(resolvedPath, action.Arguments, workingDir, action.WindowStyle)
+                : CreateExeStartInfo(resolvedPath, action.Arguments, workingDir, action.WindowStyle);
 
             using var process = Process.Start(startInfo);
             if (process is null)
             {
-                return new ActionExecutionResult(false, $"Не удалось запустить: {action.Path}");
+                return new ActionExecutionResult(false, $"Не удалось запустить: {resolvedPath}");
             }
 
-            return new ActionExecutionResult(true, $"Запущено: {Path.GetFileName(action.Path)}", process.Id);
+            int? pid = null;
+            try { pid = process.Id; } catch { }
+            return new ActionExecutionResult(true, $"Запущено: {Path.GetFileName(resolvedPath)}", pid);
         }
         catch (Exception ex)
         {
-            return new ActionExecutionResult(false, $"Ошибка запуска {Path.GetFileName(action.Path)}: {ex.Message}");
+            return new ActionExecutionResult(false, $"Ошибка запуска {Path.GetFileName(resolvedPath)}: {ex.Message}");
         }
+    }
+
+    private static string? ResolveExecutableOrFile(string path)
+    {
+        if (File.Exists(path))
+        {
+            return path;
+        }
+
+        // Если указано имя команды без пути (например, notepad.exe или wt.exe), ищем в PATH.
+        if (!Path.IsPathRooted(path) && !path.Contains(Path.DirectorySeparatorChar) && !path.Contains(Path.AltDirectorySeparatorChar))
+        {
+            var envPath = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+            foreach (var dir in envPath.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var candidate = Path.Combine(dir.Trim(), path);
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        return null;
     }
 
     private static ProcessStartInfo CreateExeStartInfo(string exePath, string arguments, string workingDir, LaunchWindowStyle windowStyle)

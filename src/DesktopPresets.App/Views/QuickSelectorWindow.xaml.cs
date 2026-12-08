@@ -13,6 +13,7 @@ namespace DesktopPresets.App.Views;
 public partial class QuickSelectorWindow : Window
 {
     private const int MaxButtons = 9;
+    private const string DefaultSubtitle = "Выберите рабочее пространство (клавиши 1–9)";
 
     public static readonly DependencyProperty GridColumnsProperty = DependencyProperty.Register(
         nameof(GridColumns),
@@ -30,6 +31,8 @@ public partial class QuickSelectorWindow : Window
     private readonly ActivationCoordinator _activationCoordinator;
     private readonly Action _onShowAllPresets;
     private CancellationTokenSource? _cts;
+    private List<Preset> _visibleItems = [];
+    private bool _isShowingDialog;
 
     public QuickSelectorWindow(
         PresetManager presetManager,
@@ -41,6 +44,20 @@ public partial class QuickSelectorWindow : Window
         _onShowAllPresets = onShowAllPresets;
 
         InitializeComponent();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible)
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (PresetsItemsControl.ItemContainerGenerator.ContainerFromIndex(0) is FrameworkElement container)
+                    {
+                        var btn = FindVisualChild<Button>(container);
+                        btn?.Focus();
+                    }
+                });
+            }
+        };
     }
 
     public void RefreshButtons()
@@ -52,14 +69,14 @@ public partial class QuickSelectorWindow : Window
             .Take(MaxButtons)
             .ToList();
 
-        var items = pinned.Count > 0
+        _visibleItems = pinned.Count > 0
             ? pinned
             : _presetManager.Presets.Take(MaxButtons).ToList();
 
-        PresetsItemsControl.ItemsSource = items;
-        EmptyHintText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        PresetsItemsControl.ItemsSource = _visibleItems;
+        EmptyHintText.Visibility = _visibleItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        GridColumns = items.Count switch
+        GridColumns = _visibleItems.Count switch
         {
             <= 1 => 1,
             2 => 2,
@@ -70,15 +87,25 @@ public partial class QuickSelectorWindow : Window
 
         Width = GridColumns switch
         {
-            1 => 300,
-            2 => 420,
-            _ => 560
+            1 => 320,
+            2 => 440,
+            _ => 580
         };
     }
 
     private async void OnPresetButtonClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: Preset preset } || _cts is not null)
+        if (sender is not Button { Tag: Preset preset })
+        {
+            return;
+        }
+
+        await ActivatePresetAsync(preset);
+    }
+
+    private async Task ActivatePresetAsync(Preset preset)
+    {
+        if (_cts is not null || _activationCoordinator.IsActivating)
         {
             return;
         }
@@ -92,7 +119,11 @@ public partial class QuickSelectorWindow : Window
         try
         {
             var report = await _activationCoordinator.ActivateAsync(preset, progress, _cts.Token);
-            if (report.HasErrors)
+            if (report.WasCancelled)
+            {
+                SubtitleText.Text = "Запуск отменён.";
+            }
+            else if (report.HasErrors)
             {
                 var details = report.ActionResults
                     .Where(a => a.Status == ActionStepStatus.Failed)
@@ -101,6 +132,7 @@ public partial class QuickSelectorWindow : Window
                         .Where(w => w.Status != Win32.WindowRestoreStatus.Restored)
                         .Select(w => $"• {w.Spec.DisplayName}: {w.Message}"));
 
+                _isShowingDialog = true;
                 AppMessageBox.Show(
                     $"Пресет «{preset.Name}» выполнен с замечаниями:\n\n{string.Join("\n", details)}",
                     "Desktop Presets",
@@ -113,13 +145,25 @@ public partial class QuickSelectorWindow : Window
                 Hide();
             }
         }
+        catch (Exception ex)
+        {
+            LoggingService.Error("Ошибка при активации пресета из быстрого селектора", ex);
+            _isShowingDialog = true;
+            AppMessageBox.Show(
+                $"Ошибка при запуске пресета «{preset.Name}»: {ex.Message}",
+                "Desktop Presets — ошибка",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error,
+                this);
+        }
         finally
         {
+            _isShowingDialog = false;
             _cts.Dispose();
             _cts = null;
             PresetsItemsControl.IsEnabled = true;
             CancelButton.Visibility = Visibility.Collapsed;
-            SubtitleText.Text = "Выберите рабочее пространство";
+            SubtitleText.Text = DefaultSubtitle;
         }
     }
 
@@ -140,11 +184,58 @@ public partial class QuickSelectorWindow : Window
         Hide();
     }
 
-    private void OnWindowKeyDown(object sender, KeyEventArgs e)
+    private void OnWindowDeactivated(object sender, EventArgs e)
+    {
+        if (_cts is null && !_isShowingDialog && IsVisible)
+        {
+            Hide();
+        }
+    }
+
+    private async void OnWindowKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape && _cts is null)
         {
             Hide();
+            return;
         }
+
+        if (_cts is not null)
+        {
+            return;
+        }
+
+        var index = e.Key switch
+        {
+            >= Key.D1 and <= Key.D9 => e.Key - Key.D1,
+            >= Key.NumPad1 and <= Key.NumPad9 => e.Key - Key.NumPad1,
+            _ => -1
+        };
+
+        if (index >= 0 && index < _visibleItems.Count)
+        {
+            e.Handled = true;
+            await ActivatePresetAsync(_visibleItems[index]);
+        }
+    }
+
+    private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        var count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent);
+        for (var i = 0; i < count; i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(parent, i);
+            if (child is T typed)
+            {
+                return typed;
+            }
+
+            var nested = FindVisualChild<T>(child);
+            if (nested is not null)
+            {
+                return nested;
+            }
+        }
+        return null;
     }
 }

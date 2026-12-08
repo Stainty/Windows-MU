@@ -46,6 +46,30 @@ public sealed class MonitorService
     public MonitorInfoItem? GetMonitorForWindow(IntPtr hwnd, IReadOnlyList<MonitorInfoItem> monitors)
     {
         var hMonitor = NativeMethods.MonitorFromWindow(hwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
+        return ResolveMonitorFromHandle(hMonitor, monitors);
+    }
+
+    internal MonitorInfoItem? GetMonitorForRect(NativeMethods.RECT rect, IReadOnlyList<MonitorInfoItem> monitors)
+    {
+        var hMonitor = NativeMethods.MonitorFromRect(ref rect, NativeMethods.MONITOR_DEFAULTTONEAREST);
+        return ResolveMonitorFromHandle(hMonitor, monitors);
+    }
+
+    public string GetFriendlyMonitorName(string? deviceName)
+    {
+        if (string.IsNullOrWhiteSpace(deviceName))
+        {
+            return "Основной монитор";
+        }
+
+        var monitors = GetMonitors();
+        var match = monitors.FirstOrDefault(m =>
+            string.Equals(m.DeviceName, deviceName, StringComparison.OrdinalIgnoreCase));
+        return match?.FriendlyLabel ?? deviceName;
+    }
+
+    private static MonitorInfoItem? ResolveMonitorFromHandle(IntPtr hMonitor, IReadOnlyList<MonitorInfoItem> monitors)
+    {
         if (hMonitor != IntPtr.Zero && TryGetMonitorInfo(hMonitor, 0, out var info))
         {
             var match = monitors.FirstOrDefault(m =>

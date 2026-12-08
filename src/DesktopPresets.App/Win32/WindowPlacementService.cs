@@ -95,18 +95,20 @@ public sealed class WindowPlacementService
 
         if (spec.ShowState == WindowShowState.Minimized)
         {
-            if (!NativeMethods.IsIconic(hwnd))
+            var placement = new NativeMethods.WINDOWPLACEMENT
             {
-                NativeMethods.SetWindowPos(
-                    hwnd,
-                    IntPtr.Zero,
-                    x,
-                    y,
-                    width,
-                    height,
-                    NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE);
-                NativeMethods.ShowWindow(hwnd, NativeMethods.SW_SHOWMINNOACTIVE);
-            }
+                length = Marshal.SizeOf<NativeMethods.WINDOWPLACEMENT>()
+            };
+            NativeMethods.GetWindowPlacement(hwnd, ref placement);
+            placement.showCmd = NativeMethods.SW_SHOWMINNOACTIVE;
+            placement.rcNormalPosition = new NativeMethods.RECT
+            {
+                Left = x - work.Left,
+                Top = y - work.Top,
+                Right = x - work.Left + width,
+                Bottom = y - work.Top + height
+            };
+            NativeMethods.SetWindowPlacement(hwnd, ref placement);
 
             return new WindowRestoreItemResult(
                 spec,
@@ -130,6 +132,19 @@ public sealed class WindowPlacementService
             width,
             height,
             NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE);
+
+        if (posOk)
+        {
+            // Повторный вызов компенсирует изменение размера после WM_DPICHANGED при переносе на монитор с другим DPI.
+            NativeMethods.SetWindowPos(
+                hwnd,
+                IntPtr.Zero,
+                x,
+                y,
+                width,
+                height,
+                NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE);
+        }
 
         if (!posOk)
         {

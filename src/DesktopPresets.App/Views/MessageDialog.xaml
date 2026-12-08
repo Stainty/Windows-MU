@@ -44,7 +44,9 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
-                    <Button Click="OnCloseCaptionClick" Style="{StaticResource CloseCaptionButtonStyle}" Content="✕" ToolTip="Закрыть"/>
+                    <Button Click="OnCloseCaptionClick" Style="{StaticResource CloseCaptionButtonStyle}" ToolTip="Закрыть">
+                        <Path Data="M 0,0 L 9,9 M 9,0 L 0,9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2"/>
+                    </Button>
                 </StackPanel>
             </Grid>
 
@@ -81,12 +83,18 @@
                                       MaxHeight="320"
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled">
-                            <TextBlock x:Name="MessageTextBlock"
-                                       FontSize="13"
-                                       LineHeight="19"
-                                       Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                                       TextWrapping="Wrap"
-                                       VerticalAlignment="Center"/>
+                            <TextBox x:Name="MessageTextBlock"
+                                     IsReadOnly="True"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     Padding="0"
+                                     MinHeight="0"
+                                     FontSize="13"
+                                     Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                     TextWrapping="Wrap"
+                                     VerticalAlignment="Center"
+                                     VerticalContentAlignment="Top"
+                                     Cursor="IBeam"/>
                         </ScrollViewer>
                     </Grid>
                 </Border>

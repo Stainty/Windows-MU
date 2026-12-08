@@ -70,8 +70,8 @@ public sealed class SettingsService
             {
                 var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
                 var corruptedPath = $"{AppPaths.SettingsFilePath}.corrupted.{stamp}";
-                File.Copy(AppPaths.SettingsFilePath, corruptedPath, overwrite: true);
-                return (new AppSettings(), $"{reason} Повреждённый файл сохранён как {Path.GetFileName(corruptedPath)}.");
+                File.Move(AppPaths.SettingsFilePath, corruptedPath, overwrite: true);
+                return (new AppSettings(), $"{reason} Повреждённый файл перемещён в {Path.GetFileName(corruptedPath)}.");
             }
         }
         catch

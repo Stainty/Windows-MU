@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _activationCts;
     private bool _allowClose;
     private Point _dragStartPoint;
+    private bool _dragFromRow;
 
     public MainWindow(
         PresetManager presetManager,
@@ -116,11 +117,17 @@ public partial class MainWindow : Window
         ActivatePresetButton.IsEnabled = hasPreset && _activationCts is null;
         RestoreWindowsButton.IsEnabled = selected is { Windows.Count: > 0 };
 
+        var hasAnyPresets = _presetManager.Presets.Count > 0;
+        EmptyStatePanel.Visibility = hasAnyPresets ? Visibility.Collapsed : Visibility.Visible;
+        PresetDetailsPanel.Visibility = hasAnyPresets ? Visibility.Visible : Visibility.Collapsed;
+
         if (selected is null)
         {
             SelectedPresetTitle.Text = "Нет выбранного пресета";
             QuickSelectorCheckBox.IsEnabled = false;
             QuickSelectorCheckBox.IsChecked = false;
+            QuickOrderUpButton.IsEnabled = false;
+            QuickOrderDownButton.IsEnabled = false;
             PresetWindowsGrid.ItemsSource = null;
             LaunchActionsGrid.ItemsSource = null;
             RemoveWindowButton.IsEnabled = false;
@@ -131,6 +138,8 @@ public partial class MainWindow : Window
         SelectedPresetTitle.Text = $"Пресет «{selected.Name}» — действий: {selected.LaunchActions.Count}, окон: {selected.Windows.Count}";
         QuickSelectorCheckBox.IsEnabled = true;
         QuickSelectorCheckBox.IsChecked = selected.IsInQuickSelector;
+        QuickOrderUpButton.IsEnabled = selected.IsInQuickSelector;
+        QuickOrderDownButton.IsEnabled = selected.IsInQuickSelector;
         PresetWindowsGrid.ItemsSource = null;
         PresetWindowsGrid.ItemsSource = selected.Windows;
         LaunchActionsGrid.ItemsSource = null;
@@ -256,6 +265,14 @@ public partial class MainWindow : Window
         RefreshPresets(selected.Id);
     }
 
+    private void OnWindowAutoLaunchClick(object sender, RoutedEventArgs e)
+    {
+        if (PresetsListBox.SelectedItem is Preset selected)
+        {
+            _presetManager.Save(selected);
+        }
+    }
+
     private void OnRestoreWindowsClick(object sender, RoutedEventArgs e)
     {
         if (PresetsListBox.SelectedItem is not Preset selected || selected.Windows.Count == 0)
@@ -327,6 +344,12 @@ public partial class MainWindow : Window
         }
 
         selected.LaunchActions.Remove(action);
+        foreach (var win in selected.Windows.Where(w => string.Equals(w.LaunchActionId, action.Id, StringComparison.Ordinal)))
+        {
+            win.LaunchActionId = null;
+            win.AutoLaunchIfMissing = false;
+        }
+
         _presetManager.Save(selected);
         UpdateDetailsPanel();
     }
@@ -382,14 +405,23 @@ public partial class MainWindow : Window
             this);
     }
 
+    private void OnActionGridDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (FindVisualParent<DataGridRow>(e.OriginalSource as DependencyObject) is not null)
+        {
+            OnEditActionClick(sender, e);
+        }
+    }
+
     private void OnActionGridMouseDown(object sender, MouseButtonEventArgs e)
     {
         _dragStartPoint = e.GetPosition(null);
+        _dragFromRow = FindVisualParent<DataGridRow>(e.OriginalSource as DependencyObject) is not null;
     }
 
     private void OnActionGridMouseMove(object sender, MouseEventArgs e)
     {
-        if (e.LeftButton != MouseButtonState.Pressed)
+        if (e.LeftButton != MouseButtonState.Pressed || !_dragFromRow)
         {
             return;
         }
@@ -403,6 +435,7 @@ public partial class MainWindow : Window
 
         if (LaunchActionsGrid.SelectedItem is LaunchAction action)
         {
+            _dragFromRow = false;
             DragDrop.DoDragDrop(LaunchActionsGrid, action, DragDropEffects.Move);
         }
     }
@@ -416,17 +449,34 @@ public partial class MainWindow : Window
         }
 
         var source = (LaunchAction)e.Data.GetData(typeof(LaunchAction))!;
-        var targetRow = FindVisualParent<DataGridRow>(e.OriginalSource as DependencyObject);
-        if (targetRow?.Item is not LaunchAction target || ReferenceEquals(source, target))
+        var oldIndex = selected.LaunchActions.IndexOf(source);
+        if (oldIndex < 0)
         {
             return;
         }
 
-        var oldIndex = selected.LaunchActions.IndexOf(source);
-        var newIndex = selected.LaunchActions.IndexOf(target);
-        if (oldIndex < 0 || newIndex < 0)
+        var targetRow = FindVisualParent<DataGridRow>(e.OriginalSource as DependencyObject);
+        int newIndex;
+        if (targetRow?.Item is LaunchAction target)
         {
-            return;
+            if (ReferenceEquals(source, target))
+            {
+                return;
+            }
+            newIndex = selected.LaunchActions.IndexOf(target);
+            if (newIndex < 0)
+            {
+                return;
+            }
+        }
+        else
+        {
+            // Бросок в пустую область ниже строк перемещает действие в конец списка.
+            newIndex = selected.LaunchActions.Count - 1;
+            if (oldIndex == newIndex)
+            {
+                return;
+            }
         }
 
         selected.LaunchActions.RemoveAt(oldIndex);
@@ -451,7 +501,7 @@ public partial class MainWindow : Window
 
     private async void OnActivatePresetClick(object sender, RoutedEventArgs e)
     {
-        if (PresetsListBox.SelectedItem is not Preset selected || _activationCts is not null)
+        if (PresetsListBox.SelectedItem is not Preset selected || _activationCts is not null || _activationCoordinator.IsActivating)
         {
             return;
         }
@@ -465,7 +515,29 @@ public partial class MainWindow : Window
         try
         {
             var report = await _activationCoordinator.ActivateAsync(selected, progress, _activationCts.Token);
-            ShowActivationReport(report);
+            if (report.WasCancelled)
+            {
+                ActivationStatusText.Text = $"Запуск «{selected.Name}» отменён.";
+            }
+            else if (report.HasErrors)
+            {
+                ShowActivationReport(report);
+            }
+            else
+            {
+                ActivationStatusText.Text = $"Пресет «{selected.Name}» успешно запущен.";
+            }
+        }
+        catch (Exception ex)
+        {
+            LoggingService.Error("Ошибка при активации пресета из главного окна", ex);
+            ActivationStatusText.Text = "Ошибка запуска.";
+            AppMessageBox.Show(
+                $"Ошибка при запуске пресета «{selected.Name}»: {ex.Message}",
+                "Desktop Presets — ошибка",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error,
+                this);
         }
         finally
         {
@@ -544,7 +616,53 @@ public partial class MainWindow : Window
         }
 
         selected.IsInQuickSelector = wantPin;
+        if (wantPin)
+        {
+            var maxOrder = _presetManager.Presets
+                .Where(p => p.IsInQuickSelector && p.Id != selected.Id)
+                .Select(p => p.QuickSelectorOrder)
+                .DefaultIfEmpty(-1)
+                .Max();
+            selected.QuickSelectorOrder = maxOrder + 1;
+        }
         _presetManager.Save(selected);
+        UpdateDetailsPanel();
+    }
+
+    private void OnQuickOrderUpClick(object sender, RoutedEventArgs e) => MoveQuickSelectorOrder(-1);
+
+    private void OnQuickOrderDownClick(object sender, RoutedEventArgs e) => MoveQuickSelectorOrder(1);
+
+    private void MoveQuickSelectorOrder(int delta)
+    {
+        if (PresetsListBox.SelectedItem is not Preset selected || !selected.IsInQuickSelector)
+        {
+            return;
+        }
+
+        var pinned = _presetManager.Presets
+            .Where(p => p.IsInQuickSelector)
+            .OrderBy(p => p.QuickSelectorOrder)
+            .ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+
+        var oldIndex = pinned.IndexOf(selected);
+        var newIndex = oldIndex + delta;
+        if (oldIndex < 0 || newIndex < 0 || newIndex >= pinned.Count)
+        {
+            return;
+        }
+
+        pinned.RemoveAt(oldIndex);
+        pinned.Insert(newIndex, selected);
+
+        for (var i = 0; i < pinned.Count; i++)
+        {
+            pinned[i].QuickSelectorOrder = i;
+            _presetManager.Save(pinned[i]);
+        }
+
+        ActivationStatusText.Text = $"Позиция «{selected.Name}» в быстром селекторе: {newIndex + 1} из {pinned.Count}.";
     }
 
     private void OnOpenQuickSelectorClick(object sender, RoutedEventArgs e)
@@ -582,6 +700,8 @@ public partial class MainWindow : Window
         RootBorder.Margin = WindowState == WindowState.Maximized
             ? new Thickness(7)
             : new Thickness(0);
-        MaximizeIcon.Text = WindowState == WindowState.Maximized ? "🗗" : "🗖";
+        MaximizeIconPath.Data = WindowState == WindowState.Maximized
+            ? Geometry.Parse("M 0,3 H 7 V 10 H 0 Z M 2,3 V 0 H 9 V 7 H 7")
+            : Geometry.Parse("M 0,0 H 9 V 9 H 0 Z");
     }
 }

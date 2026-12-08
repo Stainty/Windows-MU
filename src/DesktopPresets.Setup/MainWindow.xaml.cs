@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security;
+using System.Security.Principal;
 using System.Text;
 using System.Windows;
 using Microsoft.Win32;
@@ -15,6 +16,7 @@ public partial class MainWindow : Window
 {
     private const string RunKeyPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValueName = "DesktopPresets";
+    private const string UninstallKeyPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\DesktopPresets";
     private const string FastTaskName = "DesktopPresets_FastStartup";
 
     public MainWindow()
@@ -24,6 +26,80 @@ public partial class MainWindow : Window
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Programs",
             "DesktopPresets");
+    }
+
+    public static void RunUninstall(string? installDir)
+    {
+        if (Process.GetProcessesByName("DesktopPresets").Length > 0)
+        {
+            MessageBox.Show(
+                "Desktop Presets сейчас запущен. Закройте его через меню трея («Выход») и повторите удаление.",
+                "Удаление Desktop Presets",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
+
+        var confirm = MessageBox.Show(
+            "Удалить Desktop Presets?\n\nВаши пресеты и настройки в %LocalAppData%\\DesktopPresets останутся нетронутыми.",
+            "Удаление Desktop Presets",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+
+        if (confirm != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        try
+        {
+            DeleteFastStartupTaskIfExists();
+            SetRegistryRun(enabled: false, string.Empty);
+
+            var desktopLnk = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                "Desktop Presets.lnk");
+            if (File.Exists(desktopLnk))
+            {
+                File.Delete(desktopLnk);
+            }
+
+            if (!string.IsNullOrWhiteSpace(installDir) && Directory.Exists(installDir))
+            {
+                // Планируем удаление папки после завершения самого процесса деинсталлятора.
+                var selfPath = Environment.ProcessPath ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(selfPath) &&
+                    selfPath.StartsWith(installDir, StringComparison.OrdinalIgnoreCase))
+                {
+                    var cmd = $"/c timeout /t 2 /nobreak >nul & rmdir /s /q \"{installDir}\"";
+                    Process.Start(new ProcessStartInfo("cmd.exe", cmd)
+                    {
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    });
+                }
+                else
+                {
+                    Directory.Delete(installDir, recursive: true);
+                }
+            }
+
+            Registry.CurrentUser.DeleteSubKeyTree(UninstallKeyPath, throwOnMissingSubKey: false);
+
+            MessageBox.Show(
+                "Desktop Presets удалён. Ваши пресеты и настройки сохранены в %LocalAppData%\\DesktopPresets.",
+                "Удаление завершено",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                $"Ошибка при удалении: {ex.Message}",
+                "Удаление Desktop Presets",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
     }
 
     private void OnBrowseFolderClick(object sender, RoutedEventArgs e)
@@ -70,9 +146,12 @@ public partial class MainWindow : Window
         {
             var exePath = Path.Combine(targetDir, "DesktopPresets.exe");
             await Task.Run(() => ExtractPayload(targetDir));
+            await Task.Run(() => MarkFirstRunPromptShownIfMissing());
 
             StatusTextBlock.Text = "Настройка автозапуска…";
             var startupWarning = await Task.Run(() => ConfigureStartup(exePath, useFastTask, useRegistry));
+
+            RegisterUninstaller(targetDir, exePath);
 
             if (createShortcut)
             {
@@ -129,6 +208,53 @@ public partial class MainWindow : Window
         archive.ExtractToDirectory(targetDir, overwriteFiles: true);
     }
 
+    private static void MarkFirstRunPromptShownIfMissing()
+    {
+        try
+        {
+            var dataDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "DesktopPresets");
+            var settingsPath = Path.Combine(dataDir, "settings.json");
+            if (!File.Exists(settingsPath))
+            {
+                Directory.CreateDirectory(dataDir);
+                File.WriteAllText(settingsPath, "{\"schemaVersion\":1,\"firstRunStartupPromptShown\":true}");
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private static void RegisterUninstaller(string installDir, string exePath)
+    {
+        try
+        {
+            var selfPath = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(selfPath) || !File.Exists(selfPath))
+            {
+                return;
+            }
+
+            var uninstallerPath = Path.Combine(installDir, "DesktopPresets-Uninstall.exe");
+            File.Copy(selfPath, uninstallerPath, overwrite: true);
+
+            using var key = Registry.CurrentUser.CreateSubKey(UninstallKeyPath, writable: true);
+            key.SetValue("DisplayName", "Desktop Presets", RegistryValueKind.String);
+            key.SetValue("DisplayIcon", exePath, RegistryValueKind.String);
+            key.SetValue("Publisher", "Desktop Presets", RegistryValueKind.String);
+            key.SetValue("DisplayVersion", "0.1.0", RegistryValueKind.String);
+            key.SetValue("InstallLocation", installDir, RegistryValueKind.String);
+            key.SetValue("UninstallString", $"\"{uninstallerPath}\" --uninstall \"{installDir}\"", RegistryValueKind.String);
+            key.SetValue("NoModify", 1, RegistryValueKind.DWord);
+            key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+        }
+        catch
+        {
+        }
+    }
+
     private static string? ConfigureStartup(string exePath, bool useFastTask, bool useRegistry)
     {
         if (useFastTask)
@@ -166,8 +292,9 @@ public partial class MainWindow : Window
 
     private static string? CreateFastStartupTask(string exePath)
     {
-        var userId = $"{Environment.UserDomainName}\\{Environment.UserName}";
-        var escapedUser = SecurityElement.Escape(userId);
+        var userSid = WindowsIdentity.GetCurrent().User?.Value
+            ?? $"{Environment.UserDomainName}\\{Environment.UserName}";
+        var escapedUser = SecurityElement.Escape(userSid);
         var escapedExe = SecurityElement.Escape(exePath);
 
         var xml = $"""
@@ -233,17 +360,28 @@ public partial class MainWindow : Window
 
     private static void DeleteFastStartupTaskIfExists()
     {
-        var query = Process.Start(new ProcessStartInfo
+        try
         {
-            FileName = "schtasks.exe",
-            Arguments = $"/Query /TN \"{FastTaskName}\"",
-            UseShellExecute = false,
-            CreateNoWindow = true
-        });
-        query?.WaitForExit(3000);
-        if (query is { ExitCode: 0 })
+            using var query = Process.Start(new ProcessStartInfo
+            {
+                FileName = "schtasks.exe",
+                Arguments = $"/Query /TN \"{FastTaskName}\"",
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            if (query is null || !query.WaitForExit(3000))
+            {
+                try { query?.Kill(); } catch { }
+                return;
+            }
+
+            if (query.ExitCode == 0)
+            {
+                RunSchtasks($"/Delete /TN \"{FastTaskName}\" /F", allowElevation: true);
+            }
+        }
+        catch
         {
-            RunSchtasks($"/Delete /TN \"{FastTaskName}\" /F", allowElevation: true);
         }
     }
 
@@ -260,8 +398,11 @@ public partial class MainWindow : Window
             });
             if (direct is not null)
             {
-                direct.WaitForExit(5000);
-                if (direct.ExitCode == 0)
+                if (!direct.WaitForExit(5000))
+                {
+                    try { direct.Kill(); } catch { }
+                }
+                else if (direct.ExitCode == 0)
                 {
                     return (true, false, null);
                 }
@@ -291,7 +432,12 @@ public partial class MainWindow : Window
                 return (false, false, "Не удалось запустить schtasks.exe");
             }
 
-            elevated.WaitForExit(10000);
+            if (!elevated.WaitForExit(15000))
+            {
+                try { elevated.Kill(); } catch { }
+                return (false, false, "Превышено время ожидания schtasks.exe");
+            }
+
             return elevated.ExitCode == 0
                 ? (true, false, null)
                 : (false, false, $"Код {elevated.ExitCode}");

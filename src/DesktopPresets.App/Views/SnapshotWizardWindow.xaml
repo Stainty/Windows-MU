@@ -3,8 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Создать из текущего рабочего стола — Desktop Presets"
         Icon="pack://application:,,,/Assets/app.ico"
-        Width="960"
-        Height="600"
+        Width="980"
+        Height="610"
         MinWidth="780"
         MinHeight="480"
         WindowStartupLocation="CenterOwner"
@@ -41,11 +41,15 @@
                 <Grid Grid.Column="0" Background="Transparent"/>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
-                    <Button Click="OnMinimizeWindowClick" Style="{StaticResource CaptionButtonStyle}" Content="—" ToolTip="Свернуть"/>
-                    <Button Click="OnMaximizeWindowClick" Style="{StaticResource CaptionButtonStyle}" ToolTip="Развернуть">
-                        <TextBlock x:Name="MaximizeIcon" Text="🗖" FontSize="10"/>
+                    <Button Click="OnMinimizeWindowClick" Style="{StaticResource CaptionButtonStyle}" ToolTip="Свернуть">
+                        <Path Data="M 0,4 H 10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2"/>
                     </Button>
-                    <Button IsCancel="True" Style="{StaticResource CloseCaptionButtonStyle}" Content="✕" ToolTip="Закрыть"/>
+                    <Button Click="OnMaximizeWindowClick" Style="{StaticResource CaptionButtonStyle}" ToolTip="Развернуть">
+                        <Path x:Name="MaximizeIconPath" Data="M 0,0 H 9 V 9 H 0 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2"/>
+                    </Button>
+                    <Button IsCancel="True" Style="{StaticResource CloseCaptionButtonStyle}" ToolTip="Закрыть">
+                        <Path Data="M 0,0 L 9,9 M 9,0 L 0,9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2"/>
+                    </Button>
                 </StackPanel>
             </Grid>
 
@@ -70,39 +74,55 @@
                                    FontSize="17"
                                    FontWeight="Bold"
                                    Foreground="{DynamicResource ThemeTextPrimaryBrush}"/>
-                        <TextBlock Text="Выберите окна, которые нужно включить в пресет, при необходимости переименуйте их или добавьте приложение вручную"
+                        <TextBlock Text="Выберите окна для пресета, при необходимости переименуйте их или укажите файл запуска вручную"
                                    FontSize="12"
                                    Foreground="{DynamicResource ThemeTextSecondaryBrush}"
                                    Margin="0,1,0,0"/>
                     </StackPanel>
                 </StackPanel>
 
-                <!-- Toolbar -->
-                <DockPanel Grid.Row="1" Margin="0,0,0,12" LastChildFill="False">
-                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
-                        <TextBlock Text="Название пресета:"
-                                   VerticalAlignment="Center"
-                                   FontSize="12.5"
-                                   Foreground="{DynamicResource ThemeTextSecondaryBrush}"
-                                   Margin="0,0,10,0"/>
-                        <TextBox x:Name="PresetNameTextBox"
-                                 Width="260"
-                                 Text="Новый пресет"/>
-                    </StackPanel>
+                <!-- Адаптивный тулбар (все кнопки помещаются при MinWidth="780") -->
+                <Grid Grid.Row="1" Margin="0,0,0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*" MinWidth="150"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
 
-                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <TextBlock Grid.Column="0"
+                               Text="Пресет:"
+                               VerticalAlignment="Center"
+                               FontSize="12.5"
+                               Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                               Margin="0,0,8,0"/>
+                    <TextBox x:Name="PresetNameTextBox"
+                             Grid.Column="1"
+                             Text="Новый пресет"/>
+
+                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="ToggleSelectAllButton"
+                                Content="Снять все"
+                                Padding="10,6"
+                                Margin="0,0,8,0"
+                                Click="OnToggleSelectAllClick"/>
                         <Button x:Name="ChangeLaunchFileButton"
-                                Content="Файл запуска (.exe / .bat)…"
-                                ToolTip="Указать .exe или .bat для выбранного окна"
+                                Content="Файл запуска…"
+                                ToolTip="Указать .exe, .bat или .lnk для выбранного окна"
+                                Padding="10,6"
                                 Margin="0,0,8,0"
                                 Click="OnChangeLaunchFileClick"/>
-                        <Button Content="Добавить вручную (.exe / .lnk)…"
+                        <Button Content="Добавить вручную…"
+                                ToolTip="Добавить приложение (.exe / .lnk)"
+                                Padding="10,6"
                                 Margin="0,0,8,0"
                                 Click="OnAddManualClick"/>
-                        <Button Content="Обновить список окон"
+                        <Button Content="Обновить"
+                                ToolTip="Обновить список открытых окон"
+                                Padding="10,6"
                                 Click="OnRefreshClick"/>
                     </StackPanel>
-                </DockPanel>
+                </Grid>
 
                 <!-- Grid Card -->
                 <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="12">
@@ -111,7 +131,8 @@
                               CanUserAddRows="False"
                               CanUserDeleteRows="False"
                               SelectionMode="Single"
-                              RowHeight="34">
+                              RowHeight="34"
+                              PreviewKeyDown="OnWindowsGridPreviewKeyDown">
                         <DataGrid.Columns>
                             <DataGridTemplateColumn Header="Вкл." Width="52">
                                 <DataGridTemplateColumn.CellTemplate>

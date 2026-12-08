@@ -44,7 +44,9 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
-                    <Button IsCancel="True" Style="{StaticResource CloseCaptionButtonStyle}" Content="✕" ToolTip="Закрыть"/>
+                    <Button IsCancel="True" Style="{StaticResource CloseCaptionButtonStyle}" ToolTip="Закрыть">
+                        <Path Data="M 0,0 L 9,9 M 9,0 L 0,9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2"/>
+                    </Button>
                 </StackPanel>
             </Grid>
 

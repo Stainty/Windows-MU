@@ -20,6 +20,7 @@ public partial class App : Application
     private Mutex? _instanceMutex;
     private EventWaitHandle? _activateEvent;
     private CancellationTokenSource? _activationListenerCts;
+    private Thread? _activationListenerThread;
 
     private SettingsService _settingsService = null!;
     private StartupService _startupService = null!;
@@ -89,6 +90,7 @@ public partial class App : Application
         _hotkeyService = new GlobalHotkeyService(OnPresetHotkeyTriggered);
         RegisterHotkeys(showWarnings: false);
         _presetManager.PresetCreated += OnPresetCreated;
+        _presetManager.PresetDeleted += OnPresetDeleted;
 
         _trayService = new TrayService(
             onOpenQuickSelector: ShowQuickSelector,
@@ -184,7 +186,7 @@ public partial class App : Application
         _activationListenerCts = new CancellationTokenSource();
         var token = _activationListenerCts.Token;
 
-        var thread = new Thread(() =>
+        _activationListenerThread = new Thread(() =>
         {
             WaitHandle[] handles = [_activateEvent!, token.WaitHandle];
             while (!token.IsCancellationRequested)
@@ -205,7 +207,7 @@ public partial class App : Application
             Name = "SingleInstanceActivationListener"
         };
 
-        thread.Start();
+        _activationListenerThread.Start();
     }
 
     private static void SignalExistingInstance()
@@ -351,6 +353,27 @@ public partial class App : Application
         }
     }
 
+    private void OnPresetDeleted(Preset preset)
+    {
+        var changed = false;
+        if (_settings.HotkeyBindings.RemoveAll(b => b.PresetId == preset.Id) > 0)
+        {
+            changed = true;
+        }
+
+        if (string.Equals(_settings.DefaultPresetId, preset.Id, StringComparison.Ordinal))
+        {
+            _settings.DefaultPresetId = null;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            _settingsService.Save(_settings);
+            RegisterHotkeys(showWarnings: false);
+        }
+    }
+
     private void RegisterHotkeys(bool showWarnings)
     {
         if (_hotkeyService is null)
@@ -372,7 +395,7 @@ public partial class App : Application
 
     private async void OnPresetHotkeyTriggered(string presetId)
     {
-        if (_isHotkeyActivating)
+        if (_isHotkeyActivating || _activationCoordinator.IsActivating)
         {
             return;
         }
@@ -388,7 +411,7 @@ public partial class App : Application
         {
             LoggingService.Info($"Активация пресета '{preset.Name}' по горячей клавише.");
             var report = await _activationCoordinator.ActivateAsync(preset, progress: null, CancellationToken.None);
-            if (report.HasErrors)
+            if (!report.WasCancelled && report.HasErrors)
             {
                 var details = report.ActionResults
                     .Where(a => a.Status == ActionStepStatus.Failed)
@@ -404,6 +427,15 @@ public partial class App : Application
                     MessageBoxImage.Warning);
             }
         }
+        catch (Exception ex)
+        {
+            LoggingService.Error("Ошибка при активации пресета по горячей клавише", ex);
+            AppMessageBox.Show(
+                $"Ошибка при запуске пресета «{preset.Name}»: {ex.Message}",
+                "Desktop Presets — ошибка",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
         finally
         {
             _isHotkeyActivating = false;
@@ -414,6 +446,7 @@ public partial class App : Application
     {
         LoggingService.Info("Завершение работы приложения.");
         _activationListenerCts?.Cancel();
+        _activationListenerThread?.Join(500);
         _hotkeyService?.Dispose();
         _hotkeyService = null;
         _trayService?.Dispose();

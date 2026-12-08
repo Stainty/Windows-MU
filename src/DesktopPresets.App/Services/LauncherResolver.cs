@@ -37,6 +37,15 @@ public static class LauncherResolver
             return new ResolvedLaunchInfo(executablePath, false, "Дочерний процесс Steam — укажите steam.exe");
         }
 
+        // UWP-приложения хостятся внутри ApplicationFrameHost.exe.
+        if (string.Equals(processName, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase))
+        {
+            return new ResolvedLaunchInfo(
+                executablePath,
+                false,
+                "UWP-приложение — автозапуск отключён");
+        }
+
         // Консольные процессы (cmd, winws и др.) обычно запускаются через .bat со своими аргументами.
         if (ConsoleOrWrapperProcesses.Contains(processName))
         {

@@ -24,7 +24,6 @@ public sealed class ActivationReport
     public List<WindowRestoreItemResult> WindowResults { get; init; } = [];
 
     public bool HasErrors =>
-        WasCancelled ||
         ActionResults.Any(a => a.Status == ActionStepStatus.Failed) ||
         WindowResults.Any(w => w.Status is WindowRestoreStatus.Failed or WindowRestoreStatus.AccessDenied or WindowRestoreStatus.NotFound or WindowRestoreStatus.Ambiguous);
 }

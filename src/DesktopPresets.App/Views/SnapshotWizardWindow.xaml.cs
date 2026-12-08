@@ -1,9 +1,14 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using DesktopPresets.App.Models;
 using DesktopPresets.App.Services;
 using DesktopPresets.App.Win32;
+using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
 
 namespace DesktopPresets.App.Views;
@@ -36,6 +41,46 @@ public partial class SnapshotWizardWindow : Window
         }
 
         StatusTextBlock.Text = $"Найдено пользовательских окон: {_windows.Count}";
+        UpdateSelectAllButtonText();
+    }
+
+    private void UpdateSelectAllButtonText()
+    {
+        var anySelected = _windows.Any(w => w.IsSelected);
+        ToggleSelectAllButton.Content = anySelected ? "Снять все" : "Выбрать все";
+    }
+
+    private void OnToggleSelectAllClick(object sender, RoutedEventArgs e)
+    {
+        var target = !_windows.Any(w => w.IsSelected);
+        foreach (var win in _windows)
+        {
+            if (!win.IsAccessDenied || !target)
+            {
+                win.IsSelected = target;
+            }
+        }
+
+        WindowsGrid.Items.Refresh();
+        UpdateSelectAllButtonText();
+    }
+
+    private void OnWindowsGridPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Enter or Key.Escape &&
+            WindowsGrid.Items is IEditableCollectionView { IsEditingItem: true })
+        {
+            if (e.Key == Key.Enter)
+            {
+                WindowsGrid.CommitEdit(DataGridEditingUnit.Row, exitEditingMode: true);
+            }
+            else
+            {
+                WindowsGrid.CancelEdit(DataGridEditingUnit.Row);
+            }
+
+            e.Handled = true;
+        }
     }
 
     private void OnRefreshClick(object sender, RoutedEventArgs e)
@@ -216,6 +261,8 @@ public partial class SnapshotWizardWindow : Window
         RootBorder.Margin = WindowState == WindowState.Maximized
             ? new Thickness(7)
             : new Thickness(0);
-        MaximizeIcon.Text = WindowState == WindowState.Maximized ? "🗗" : "🗖";
+        MaximizeIconPath.Data = WindowState == WindowState.Maximized
+            ? Geometry.Parse("M 0,3 H 7 V 10 H 0 Z M 2,3 V 0 H 9 V 7 H 7")
+            : Geometry.Parse("M 0,0 H 9 V 9 H 0 Z");
     }
 }

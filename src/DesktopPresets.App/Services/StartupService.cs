@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Security;
+using System.Security.Principal;
 using System.Text;
 using Microsoft.Win32;
 
@@ -48,9 +49,7 @@ public sealed class StartupService
                 FileName = "schtasks.exe",
                 Arguments = $"/Query /TN \"{FastTaskName}\"",
                 UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
+                CreateNoWindow = true
             };
 
             using var process = Process.Start(psi);
@@ -59,7 +58,12 @@ public sealed class StartupService
                 return false;
             }
 
-            process.WaitForExit(3000);
+            if (!process.WaitForExit(3000))
+            {
+                try { process.Kill(); } catch { }
+                return false;
+            }
+
             return process.ExitCode == 0;
         }
         catch
@@ -76,8 +80,9 @@ public sealed class StartupService
             return (false, "Не удалось определить путь к исполняемому файлу.");
         }
 
-        var userId = $"{Environment.UserDomainName}\\{Environment.UserName}";
-        var escapedUser = SecurityElement.Escape(userId);
+        var userSid = WindowsIdentity.GetCurrent().User?.Value
+            ?? $"{Environment.UserDomainName}\\{Environment.UserName}";
+        var escapedUser = SecurityElement.Escape(userSid);
         var escapedExe = SecurityElement.Escape(exePath);
 
         var xml = $"""
@@ -134,7 +139,6 @@ public sealed class StartupService
                     : (false, error ?? "Не удалось создать задачу в Планировщике заданий.");
             }
 
-            // Отключаем обычный автозапуск через реестр Run, чтобы избежать двойного старта.
             SetEnabled(false);
             LoggingService.Info("Создана задача быстрого запуска в Планировщике заданий Windows.");
             return (true, "Задача быстрого запуска создана в Планировщике заданий. Обычный автозапуск через реестр отключён во избежание дублирования.");
@@ -171,7 +175,6 @@ public sealed class StartupService
 
     private static (bool Success, bool Cancelled, string? Error) RunSchtasksWithOptionalElevation(string arguments)
     {
-        // Сначала пробуем выполнить от имени текущего пользователя.
         try
         {
             var directPsi = new ProcessStartInfo
@@ -179,16 +182,17 @@ public sealed class StartupService
                 FileName = "schtasks.exe",
                 Arguments = arguments,
                 UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
+                CreateNoWindow = true
             };
 
             using var directProc = Process.Start(directPsi);
             if (directProc is not null)
             {
-                directProc.WaitForExit(5000);
-                if (directProc.ExitCode == 0)
+                if (!directProc.WaitForExit(5000))
+                {
+                    try { directProc.Kill(); } catch { }
+                }
+                else if (directProc.ExitCode == 0)
                 {
                     return (true, false, null);
                 }
@@ -196,7 +200,6 @@ public sealed class StartupService
         }
         catch
         {
-            // Переходим к запуску с запросом UAC.
         }
 
         try
@@ -216,7 +219,12 @@ public sealed class StartupService
                 return (false, false, "Не удалось запустить schtasks.exe.");
             }
 
-            elevatedProc.WaitForExit(10000);
+            if (!elevatedProc.WaitForExit(15000))
+            {
+                try { elevatedProc.Kill(); } catch { }
+                return (false, false, "Превышено время ожидания schtasks.exe.");
+            }
+
             return elevatedProc.ExitCode == 0
                 ? (true, false, null)
                 : (false, false, $"schtasks.exe завершился с кодом {elevatedProc.ExitCode}.");
