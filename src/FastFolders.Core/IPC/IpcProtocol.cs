@@ -76,11 +76,13 @@ namespace FastFolders.Core.IPC
         private async Task HandleClientAsync(NamedPipeServerStream server, CancellationToken token)
         {
             using (server)
-            using (var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
-                timeoutCts.CancelAfter(3000);
+                if (token.IsCancellationRequested) return;
+                CancellationTokenSource? timeoutCts = null;
                 try
                 {
+                    timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    timeoutCts.CancelAfter(3000);
                     using var reader = new StreamReader(server);
                     string? line = await reader.ReadLineAsync(timeoutCts.Token);
                     if (!string.IsNullOrEmpty(line))
@@ -93,6 +95,10 @@ namespace FastFolders.Core.IPC
                     }
                 }
                 catch { }
+                finally
+                {
+                    timeoutCts?.Dispose();
+                }
             }
         }
 

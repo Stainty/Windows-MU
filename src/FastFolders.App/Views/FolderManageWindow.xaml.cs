@@ -322,7 +322,7 @@ namespace FastFolders.App.Views
             Close();
         }
 
-        private void BtnAddFiles_Click(object sender, RoutedEventArgs e)
+        private async void BtnAddFiles_Click(object sender, RoutedEventArgs e)
         {
             if (_folder == null) return;
 
@@ -334,9 +334,19 @@ namespace FastFolders.App.Views
 
             if (ofd.ShowDialog() == true && ofd.FileNames.Length > 0)
             {
-                _library.Storage.ImportPaths(_folder.Id, ofd.FileNames);
-                RefreshItemsList();
-                UpdateDynamicIcon();
+                string folderId = _folder.Id;
+                var files = ofd.FileNames;
+                IsEnabled = false;
+                try
+                {
+                    await System.Threading.Tasks.Task.Run(() => _library.Storage.ImportPaths(folderId, files));
+                    RefreshItemsList();
+                    UpdateDynamicIcon();
+                }
+                finally
+                {
+                    IsEnabled = true;
+                }
             }
         }
 

@@ -344,8 +344,7 @@ namespace FastFolders.Core.Storage
                     CreatedAt = DateTime.UtcNow
                 };
 
-                _library.Database.InsertItem(item);
-                _library.Database.UpdateOperationStatus(op.Id, OperationStatus.Completed);
+                _library.Database.CompleteImportItem(item, op.Id);
 
                 if (!keepOriginal)
                 {
@@ -426,8 +425,7 @@ namespace FastFolders.Core.Storage
                     CreatedAt = DateTime.UtcNow
                 };
 
-                _library.Database.InsertItem(item);
-                _library.Database.UpdateOperationStatus(op.Id, OperationStatus.Completed);
+                _library.Database.CompleteImportItem(item, op.Id);
 
                 if (!keepOriginal)
                 {
@@ -481,12 +479,12 @@ namespace FastFolders.Core.Storage
 
             _library.Database.CreateOperation(op);
 
+            bool movedDirectly = false;
             try
             {
                 string destParent = Path.GetDirectoryName(destFullPath)!;
                 if (!Directory.Exists(destParent)) Directory.CreateDirectory(destParent);
 
-                bool movedDirectly = false;
                 string sourceRoot = Path.GetPathRoot(sourcePath) ?? "";
                 string destRoot = Path.GetPathRoot(destFullPath) ?? "";
 
@@ -521,8 +519,7 @@ namespace FastFolders.Core.Storage
                     CreatedAt = DateTime.UtcNow
                 };
 
-                _library.Database.InsertItem(item);
-                _library.Database.UpdateOperationStatus(op.Id, OperationStatus.Completed);
+                _library.Database.CompleteImportItem(item, op.Id);
 
                 // If copied in move mode, clean up source directory safely with retries
                 if (!keepOriginal && !movedDirectly && Directory.Exists(sourcePath))
@@ -549,7 +546,25 @@ namespace FastFolders.Core.Storage
                 _library.Database.UpdateOperationStatus(op.Id, OperationStatus.Failed, ex.Message);
                 if (Directory.Exists(destFullPath))
                 {
-                    try { Directory.Delete(destFullPath, true); } catch { }
+                    if (movedDirectly)
+                    {
+                        try
+                        {
+                            if (!Directory.Exists(sourcePath))
+                            {
+                                Directory.Move(destFullPath, sourcePath);
+                                _library.Log($"[Import] Откат перемещения папки: '{destFullPath}' -> '{sourcePath}'");
+                            }
+                        }
+                        catch (Exception rollbackEx)
+                        {
+                            _library.Log($"[Import] КРИТИЧНО: не удалось вернуть '{destFullPath}' обратно, папка сохранена на диске: {rollbackEx.Message}");
+                        }
+                    }
+                    else
+                    {
+                        try { Directory.Delete(destFullPath, true); } catch { }
+                    }
                 }
                 _library.Log($"[Import] Ошибка импорта папки '{sourcePath}': {ex.Message}");
                 return new ImportResult
@@ -563,14 +578,40 @@ namespace FastFolders.Core.Storage
 
         private static void ClearReadOnlyAttributes(string dirPath)
         {
-            foreach (string file in Directory.GetFiles(dirPath, "*", SearchOption.AllDirectories))
+            var stack = new Stack<string>();
+            stack.Push(dirPath);
+
+            while (stack.Count > 0)
             {
+                string current = stack.Pop();
                 try
                 {
-                    var attrs = File.GetAttributes(file);
-                    if ((attrs & FileAttributes.ReadOnly) != 0)
+                    var dirInfo = new DirectoryInfo(current);
+                    if ((dirInfo.Attributes & FileAttributes.ReparsePoint) != 0)
                     {
-                        File.SetAttributes(file, attrs & ~FileAttributes.ReadOnly);
+                        continue;
+                    }
+                    if ((dirInfo.Attributes & FileAttributes.ReadOnly) != 0)
+                    {
+                        dirInfo.Attributes &= ~FileAttributes.ReadOnly;
+                    }
+
+                    foreach (string file in Directory.GetFiles(current))
+                    {
+                        try
+                        {
+                            var attrs = File.GetAttributes(file);
+                            if ((attrs & FileAttributes.ReadOnly) != 0)
+                            {
+                                File.SetAttributes(file, attrs & ~FileAttributes.ReadOnly);
+                            }
+                        }
+                        catch { }
+                    }
+
+                    foreach (string subDir in Directory.GetDirectories(current))
+                    {
+                        stack.Push(subDir);
                     }
                 }
                 catch { }

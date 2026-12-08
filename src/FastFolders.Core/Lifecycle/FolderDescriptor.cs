@@ -76,15 +76,8 @@ namespace FastFolders.Core.Lifecycle
                 var info = new FileInfo(filePath);
                 if (info.Length > 0)
                 {
-                    // Avoid overwriting a non-empty .ffolder if it is malformed or temporarily unreadable
-                    try
-                    {
-                        using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                    }
-                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-                    {
-                        throw;
-                    }
+                    // Never overwrite a non-empty .ffolder with a new Guid
+                    throw new InvalidDataException($"Файл дескриптора FastFolder повреждён или имеет неверный формат: {filePath}");
                 }
             }
 

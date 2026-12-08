@@ -25,13 +25,15 @@ namespace FastFolders.App.Hover
         private readonly IntPtr _panelHwnd;
         private readonly DispatcherTimer _timer;
 
-        private List<DesktopItemInfo> _desktopFastFolders = new();
+        private volatile List<DesktopItemInfo> _desktopFastFolders = new();
         private DesktopItemInfo? _hoveredItem;
         private DateTime _hoverStartTime = DateTime.MinValue;
         private bool _isPanelShown = false;
         private int _hoverFadeDurationMs = 0;
         private int _ticksSinceRefresh = 0;
         private int _isRefreshingDesktop = 0;
+        private int _pendingRefresh = 0;
+        private readonly Action<AppConfig> _configSavedHandler;
         private static readonly Dictionary<string, (long Ticks, BitmapSource? Icon)> _iconCache = new(StringComparer.OrdinalIgnoreCase);
 
         [DllImport("user32.dll")]
@@ -119,7 +121,8 @@ namespace FastFolders.App.Hover
             _timer.Tick += OnTimerTick;
 
             _hoverFadeDurationMs = ConfigManager.LoadConfig().HoverFadeDurationMs;
-            ConfigManager.ConfigSaved += cfg => _hoverFadeDurationMs = cfg.HoverFadeDurationMs;
+            _configSavedHandler = cfg => _hoverFadeDurationMs = cfg.HoverFadeDurationMs;
+            ConfigManager.ConfigSaved += _configSavedHandler;
         }
 
         private void OnPanelFolderContentsChanged(string folderId)
@@ -130,7 +133,10 @@ namespace FastFolders.App.Hover
                 if (folder != null)
                 {
                     var dbItems = _library.Database.GetItemsByFolderId(folderId);
-                    var itemPaths = dbItems?.Select(i => _library.GetItemFullPath(i)).Where(p => !string.IsNullOrEmpty(p)).Take(4).ToList();
+                    var itemPaths = dbItems?.Select(i => _library.GetItemFullPath(i))
+                        .Where(p => !string.IsNullOrEmpty(p) && (File.Exists(p) || Directory.Exists(p)))
+                        .Take(4)
+                        .ToList();
 
                     string desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
                     string ffolderPath = Path.Combine(desktopDir, $"{folder.DisplayName}.ffolder");
@@ -161,6 +167,7 @@ namespace FastFolders.App.Hover
         {
             if (Interlocked.CompareExchange(ref _isRefreshingDesktop, 1, 0) != 0)
             {
+                Interlocked.Exchange(ref _pendingRefresh, 1);
                 return;
             }
 
@@ -182,6 +189,10 @@ namespace FastFolders.App.Hover
                 finally
                 {
                     Interlocked.Exchange(ref _isRefreshingDesktop, 0);
+                    if (Interlocked.Exchange(ref _pendingRefresh, 0) == 1)
+                    {
+                        RefreshDesktopFolders();
+                    }
                 }
             });
         }
@@ -258,11 +269,13 @@ namespace FastFolders.App.Hover
                 // Do not close panel while user interacts with context menu or modal dialog
                 if (_panel.IsInteracting) return;
 
+                var folders = _desktopFastFolders;
+
                 // Check if cursor is directly over another FastFolder icon
                 DesktopItemInfo? otherFolder = null;
-                for (int i = 0; i < _desktopFastFolders.Count; i++)
+                for (int i = 0; i < folders.Count; i++)
                 {
-                    var f = _desktopFastFolders[i];
+                    var f = folders[i];
                     if (f.Contains(pt.x, pt.y) && !string.Equals(f.FullPath, _panel.CurrentIconInfo.FullPath, StringComparison.OrdinalIgnoreCase))
                     {
                         otherFolder = f;
@@ -311,10 +324,11 @@ namespace FastFolders.App.Hover
             }
 
             // Check if cursor is over any FastFolder
+            var currentFolders = _desktopFastFolders;
             DesktopItemInfo? matched = null;
-            for (int i = 0; i < _desktopFastFolders.Count; i++)
+            for (int i = 0; i < currentFolders.Count; i++)
             {
-                var folder = _desktopFastFolders[i];
+                var folder = currentFolders[i];
                 if (folder.Contains(pt.x, pt.y))
                 {
                     matched = folder;
@@ -453,6 +467,7 @@ namespace FastFolders.App.Hover
 
         public void Dispose()
         {
+            ConfigManager.ConfigSaved -= _configSavedHandler;
             _timer.Stop();
             _panel.Close();
         }

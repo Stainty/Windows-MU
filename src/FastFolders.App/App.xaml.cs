@@ -280,12 +280,17 @@ namespace FastFolders.App
             _desktopWatcher.Start();
         }
 
-        public void ReloadLibrary(string newLibraryPath)
+        public void StopWatchers()
         {
             _hoverManager?.Dispose();
             _hoverManager = null;
             _desktopWatcher?.Dispose();
             _desktopWatcher = null;
+        }
+
+        public void ReloadLibrary(string newLibraryPath)
+        {
+            StopWatchers();
 
             _library = new LibraryManager(newLibraryPath);
             _library.CleanupEmptyStorageDirectories();

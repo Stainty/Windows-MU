@@ -167,7 +167,10 @@ namespace FastFolders.Core.Lifecycle
                 try
                 {
                     await Task.Delay(250);
-                    ProcessFile(e.FullPath);
+                    lock (_syncLock)
+                    {
+                        ProcessFile(e.FullPath);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -183,7 +186,10 @@ namespace FastFolders.Core.Lifecycle
                 try
                 {
                     await Task.Delay(150);
-                    ProcessFile(e.FullPath);
+                    lock (_syncLock)
+                    {
+                        ProcessFile(e.FullPath);
+                    }
                 }
                 catch (Exception ex)
                 {

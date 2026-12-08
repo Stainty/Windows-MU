@@ -1,23 +1,41 @@
 ﻿using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using FastFolders.Core.Storage;
 
 namespace FastFolders.App.Views
 {
     public partial class FirstRunWindow : Window
     {
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
         public string? SelectedLibraryPath { get; private set; }
 
         public FirstRunWindow()
         {
             InitializeComponent();
+            SourceInitialized += (_, _) => EnableDarkFrame();
 
             string defaultPath = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
                 "FastFolders Library");
 
             TxtPath.Text = defaultPath;
+        }
+
+        private void EnableDarkFrame()
+        {
+            try
+            {
+                IntPtr hwnd = new WindowInteropHelper(this).Handle;
+                int dark = 1;
+                DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
+                DwmSetWindowAttribute(hwnd, 19, ref dark, sizeof(int));
+            }
+            catch { }
         }
 
         private void BtnBrowse_Click(object sender, RoutedEventArgs e)
@@ -32,7 +50,8 @@ namespace FastFolders.App.Views
             if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
             {
                 string path = dialog.SelectedPath;
-                if (!path.EndsWith("FastFolders Library", StringComparison.OrdinalIgnoreCase))
+                bool hasDb = File.Exists(Path.Combine(path, "database.sqlite"));
+                if (!hasDb && !path.EndsWith("FastFolders Library", StringComparison.OrdinalIgnoreCase))
                 {
                     path = Path.Combine(path, "FastFolders Library");
                 }

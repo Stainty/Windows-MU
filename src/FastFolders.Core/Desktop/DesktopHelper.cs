@@ -222,11 +222,6 @@ namespace FastFolders.Core.Desktop
 
                         return foundHwnd == IntPtr.Zero;
                     }, IntPtr.Zero);
-
-                    if (hDesktop != IntPtr.Zero)
-                    {
-                        CloseDesktop(hDesktop);
-                    }
                 }
                 catch { }
                 finally

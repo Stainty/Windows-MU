@@ -98,6 +98,9 @@ namespace FastFolders.App.Views
         [DllImport("user32.dll")]
         static extern bool SetForegroundWindow(IntPtr hWnd);
 
+        [DllImport("user32.dll", SetLastError = true)]
+        static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
         [DllImport("shcore.dll")]
         static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
@@ -131,6 +134,7 @@ namespace FastFolders.App.Views
 
         private LibraryManager? _library;
         private bool _openItemOnSingleClick = false;
+        private readonly Action<AppConfig> _configSavedHandler;
         public event Action<string>? FolderContentsChanged;
 
         public HoverPanelWindow(LibraryManager? library = null)
@@ -139,7 +143,14 @@ namespace FastFolders.App.Views
             InitializeComponent();
             ItemsList.ItemsSource = Items;
             _openItemOnSingleClick = ConfigManager.LoadConfig().OpenItemOnSingleClick;
-            ConfigManager.ConfigSaved += cfg => _openItemOnSingleClick = cfg.OpenItemOnSingleClick;
+            _configSavedHandler = cfg => _openItemOnSingleClick = cfg.OpenItemOnSingleClick;
+            ConfigManager.ConfigSaved += _configSavedHandler;
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            ConfigManager.ConfigSaved -= _configSavedHandler;
+            base.OnClosed(e);
         }
 
         public void SetLibrary(LibraryManager library)
@@ -400,6 +411,36 @@ namespace FastFolders.App.Views
                     e.Handled = true;
                 }
             }
+            else if (e.Key == Key.Left || e.Key == Key.Right || e.Key == Key.Up || e.Key == Key.Down)
+            {
+                if (Items.Count == 0) return;
+
+                int currentIndex = _lastAnchorItem != null ? Items.IndexOf(_lastAnchorItem) : -1;
+                if (currentIndex < 0)
+                {
+                    currentIndex = Items.ToList().FindIndex(i => i.IsSelected);
+                }
+
+                int delta = e.Key switch
+                {
+                    Key.Left => -1,
+                    Key.Right => 1,
+                    Key.Up => -4,
+                    Key.Down => 4,
+                    _ => 0
+                };
+
+                int nextIndex = currentIndex < 0
+                    ? 0
+                    : Math.Clamp(currentIndex + delta, 0, Items.Count - 1);
+
+                for (int i = 0; i < Items.Count; i++)
+                {
+                    Items[i].IsSelected = (i == nextIndex);
+                }
+                _lastAnchorItem = Items[nextIndex];
+                e.Handled = true;
+            }
         }
 
         private void GetMonitorDpiScale(IntPtr hMonitor, out double scaleX, out double scaleY)
@@ -447,46 +488,44 @@ namespace FastFolders.App.Views
 
             GetMonitorDpiScale(hMonitor, out double scaleX, out double scaleY);
 
-            double workLeft = mi.rcWork.left / scaleX;
-            double workTop = mi.rcWork.top / scaleY;
-            double workRight = mi.rcWork.right / scaleX;
-            double workBottom = mi.rcWork.bottom / scaleY;
+            // Clamp within work area in physical pixels and position via SetWindowPos for exact Per-Monitor DPI accuracy
+            int physPanelW = Math.Max(1, (int)Math.Round(panelW * scaleX));
+            int physPanelH = Math.Max(1, (int)Math.Round(panelH * scaleY));
 
-            double iconLeft = iconInfo.ScreenLeft / scaleX;
-            double iconTop = iconInfo.ScreenTop / scaleY;
-            double iconRight = iconInfo.ScreenRight / scaleX;
-            double iconBottom = iconInfo.ScreenBottom / scaleY;
+            int physX = iconInfo.ScreenRight + 10;
+            int physY = iconInfo.ScreenTop;
 
-            const double gap = 10;
-            double targetX = iconRight + gap;
-            double targetY = iconTop;
-
-            if (targetX + panelW > workRight)
+            if (physX + physPanelW > mi.rcWork.right)
             {
-                // Doesn't fit on the right -> try left
-                double leftCandidate = iconLeft - panelW - gap;
-                if (leftCandidate >= workLeft)
+                int leftCandidate = iconInfo.ScreenLeft - physPanelW - 10;
+                if (leftCandidate >= mi.rcWork.left)
                 {
-                    targetX = leftCandidate;
+                    physX = leftCandidate;
                 }
                 else
                 {
-                    // Neither right nor left fits -> clamp horizontally and place below or above the icon
-                    targetX = Math.Max(workLeft + gap, Math.Min(iconLeft, workRight - panelW - gap));
-                    double belowY = iconBottom + gap;
-                    double aboveY = iconTop - panelH - gap;
-                    targetY = (belowY + panelH <= workBottom) ? belowY : Math.Max(workTop + gap, aboveY);
+                    physX = Math.Max(mi.rcWork.left + 10, Math.Min(iconInfo.ScreenLeft, mi.rcWork.right - physPanelW - 10));
+                    int belowY = iconInfo.ScreenBottom + 10;
+                    int aboveY = iconInfo.ScreenTop - physPanelH - 10;
+                    physY = (belowY + physPanelH <= mi.rcWork.bottom) ? belowY : Math.Max(mi.rcWork.top + 10, aboveY);
                 }
             }
 
-            // Clamp within work area
-            if (targetX < workLeft + 4) targetX = workLeft + 4;
-            if (targetX + panelW > workRight - 4) targetX = Math.Max(workLeft + 4, workRight - panelW - 4);
-            if (targetY + panelH > workBottom - 4) targetY = workBottom - panelH - 4;
-            if (targetY < workTop + 4) targetY = workTop + 4;
+            if (physX < mi.rcWork.left + 4) physX = mi.rcWork.left + 4;
+            if (physX + physPanelW > mi.rcWork.right - 4) physX = Math.Max(mi.rcWork.left + 4, mi.rcWork.right - physPanelW - 4);
+            if (physY + physPanelH > mi.rcWork.bottom - 4) physY = mi.rcWork.bottom - physPanelH - 4;
+            if (physY < mi.rcWork.top + 4) physY = mi.rcWork.top + 4;
 
-            this.Left = targetX;
-            this.Top = targetY;
+            if (_windowHwnd != IntPtr.Zero)
+            {
+                // SWP_NOSIZE (0x0001) | SWP_NOZORDER (0x0004) | SWP_NOACTIVATE (0x0010)
+                SetWindowPos(_windowHwnd, IntPtr.Zero, physX, physY, 0, 0, 0x0001 | 0x0004 | 0x0010);
+            }
+            else
+            {
+                this.Left = physX / scaleX;
+                this.Top = physY / scaleY;
+            }
         }
 
         public bool IsCursorInsideUnion(int screenX, int screenY)
@@ -705,10 +744,7 @@ namespace FastFolders.App.Views
 
                     if (reordered)
                     {
-                        for (int i = 0; i < Items.Count; i++)
-                        {
-                            _library.Database.UpdateItemOrder(Items[i].Id, i);
-                        }
+                        _library.Database.UpdateItemsOrder(Items.Select(i => i.Id).ToList());
                         FolderContentsChanged?.Invoke(CurrentFolderId);
                     }
                 }
@@ -730,10 +766,39 @@ namespace FastFolders.App.Views
                 var files = e.Data.GetData(WpfDataFormats.FileDrop) as string[];
                 if (files != null && files.Length > 0)
                 {
-                    _library.Storage.ImportPaths(CurrentFolderId, files, PromptExecutableAction);
-                    ReloadFolderItems();
-                    FolderContentsChanged?.Invoke(CurrentFolderId);
                     e.Handled = true;
+                    var lib = _library;
+                    string folderId = CurrentFolderId;
+                    BeginInteraction();
+                    System.Threading.Tasks.Task.Run(() =>
+                    {
+                        try
+                        {
+                            lib.Storage.ImportPaths(
+                                folderId,
+                                files,
+                                exePath => Dispatcher.Invoke(() => PromptExecutableAction(exePath)),
+                                keepOriginal: isCopy);
+                        }
+                        finally
+                        {
+                            Dispatcher.InvokeAsync(() =>
+                            {
+                                try
+                                {
+                                    if (CurrentFolderId == folderId)
+                                    {
+                                        ReloadFolderItems();
+                                    }
+                                    FolderContentsChanged?.Invoke(folderId);
+                                }
+                                finally
+                                {
+                                    EndInteraction();
+                                }
+                            });
+                        }
+                    });
                 }
             }
         }
@@ -809,10 +874,7 @@ namespace FastFolders.App.Views
                             }
                         }
 
-                        for (int i = 0; i < Items.Count; i++)
-                        {
-                            _library.Database.UpdateItemOrder(Items[i].Id, i);
-                        }
+                        _library.Database.UpdateItemsOrder(Items.Select(i => i.Id).ToList());
                         FolderContentsChanged?.Invoke(CurrentFolderId);
                     }
                     return;
@@ -1075,6 +1137,8 @@ namespace FastFolders.App.Views
                 {
                     if (_openItemOnSingleClick)
                     {
+                        if (e.ClickCount > 1) return;
+
                         int selectedCount = Items.Count(i => i.IsSelected);
                         if (selectedCount > 1)
                         {

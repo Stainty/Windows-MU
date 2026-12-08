@@ -86,7 +86,7 @@ namespace FastFolders.App.Views
             }
         }
 
-        private void BtnChangePath_Click(object sender, RoutedEventArgs e)
+        private async void BtnChangePath_Click(object sender, RoutedEventArgs e)
         {
             var config = ConfigManager.LoadConfig();
             using var dialog = new System.Windows.Forms.FolderBrowserDialog
@@ -105,9 +105,19 @@ namespace FastFolders.App.Views
                     : Path.Combine(selected, "FastFolders Library");
 
                 string? oldPath = config.LibraryPath;
-                if (!string.IsNullOrEmpty(oldPath) && string.Equals(oldPath, newPath, StringComparison.OrdinalIgnoreCase))
+                if (!string.IsNullOrEmpty(oldPath))
                 {
-                    return;
+                    string normOld = Path.GetFullPath(oldPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                    string normNew = Path.GetFullPath(newPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                    if (string.Equals(normOld, normNew, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return;
+                    }
+                    if (normNew.StartsWith(normOld, StringComparison.OrdinalIgnoreCase))
+                    {
+                        UiDialogs.ShowWarning(this, "Нельзя перенести библиотеку внутрь самой себя.", "Некорректный путь");
+                        return;
+                    }
                 }
 
                 try
@@ -123,7 +133,40 @@ namespace FastFolders.App.Views
 
                     if (migrateExisting && !string.IsNullOrEmpty(oldPath))
                     {
-                        CopyDirectoryRecursive(oldPath, newPath);
+                        long requiredBytes = GetDirectorySize(oldPath);
+                        string? root = Path.GetPathRoot(Path.GetFullPath(newPath));
+                        if (!string.IsNullOrEmpty(root))
+                        {
+                            var drive = new DriveInfo(root);
+                            if (drive.IsReady && drive.AvailableFreeSpace < requiredBytes + 1024 * 1024)
+                            {
+                                UiDialogs.ShowError(this, "На выбранном диске недостаточно свободного места для переноса библиотеки.", "Недостаточно места");
+                                return;
+                            }
+                        }
+
+                        var app = System.Windows.Application.Current as FastFolders.App.App;
+                        app?.StopWatchers();
+
+                        IsEnabled = false;
+                        try
+                        {
+                            await System.Threading.Tasks.Task.Run(() =>
+                            {
+                                CopyDirectoryRecursive(oldPath, newPath, skipDatabaseFiles: true);
+                                string oldDbPath = Path.Combine(oldPath, "database.sqlite");
+                                string newDbPath = Path.Combine(newPath, "database.sqlite");
+                                if (File.Exists(oldDbPath))
+                                {
+                                    var oldDb = new FastFolders.Core.Database.DatabaseManager(oldDbPath);
+                                    oldDb.BackupTo(newDbPath);
+                                }
+                            });
+                        }
+                        finally
+                        {
+                            IsEnabled = true;
+                        }
                     }
 
                     var library = new LibraryManager(newPath);
@@ -132,9 +175,9 @@ namespace FastFolders.App.Views
                     config.LibraryPath = newPath;
                     ConfigManager.SaveConfig(config);
 
-                    if (System.Windows.Application.Current is FastFolders.App.App app)
+                    if (System.Windows.Application.Current is FastFolders.App.App app2)
                     {
-                        app.ReloadLibrary(newPath);
+                        app2.ReloadLibrary(newPath);
                     }
 
                     LoadCurrentSettings();
@@ -142,24 +185,53 @@ namespace FastFolders.App.Views
                 }
                 catch (Exception ex)
                 {
+                    if (!string.IsNullOrEmpty(oldPath) && System.Windows.Application.Current is FastFolders.App.App appRecover)
+                    {
+                        appRecover.ReloadLibrary(oldPath);
+                    }
                     UiDialogs.ShowError(this, $"Ошибка инициализации библиотеки:\n{ex.Message}", "Ошибка");
                 }
             }
         }
 
-        private static void CopyDirectoryRecursive(string sourceDir, string destinationDir)
+        private static long GetDirectorySize(string dirPath)
+        {
+            long total = 0;
+            var stack = new System.Collections.Generic.Stack<string>();
+            stack.Push(dirPath);
+            while (stack.Count > 0)
+            {
+                string current = stack.Pop();
+                try
+                {
+                    var info = new DirectoryInfo(current);
+                    if ((info.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                    foreach (var f in info.GetFiles()) total += f.Length;
+                    foreach (var d in info.GetDirectories()) stack.Push(d.FullName);
+                }
+                catch { }
+            }
+            return total;
+        }
+
+        private static void CopyDirectoryRecursive(string sourceDir, string destinationDir, bool skipDatabaseFiles = false)
         {
             Directory.CreateDirectory(destinationDir);
             foreach (string file in Directory.GetFiles(sourceDir))
             {
-                string destFile = Path.Combine(destinationDir, Path.GetFileName(file));
+                string name = Path.GetFileName(file);
+                if (skipDatabaseFiles && name.StartsWith("database.sqlite", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                string destFile = Path.Combine(destinationDir, name);
                 File.Copy(file, destFile, true);
             }
             foreach (string subDir in Directory.GetDirectories(sourceDir))
             {
                 var info = new DirectoryInfo(subDir);
                 if ((info.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-                CopyDirectoryRecursive(subDir, Path.Combine(destinationDir, info.Name));
+                CopyDirectoryRecursive(subDir, Path.Combine(destinationDir, info.Name), false);
             }
         }
 
