@@ -42,9 +42,19 @@ public sealed class JsonSettingsStore : ISettingsStore
 
             return loaded;
         }
-        catch (Exception ex)
+        catch (IOException ex)
         {
-            SafeDiagnosticLogger.LogError("settings-load", ex);
+            SafeDiagnosticLogger.LogError("settings-load-io", ex);
+            return new AppSettings();
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            SafeDiagnosticLogger.LogError("settings-load-access", ex);
+            return new AppSettings();
+        }
+        catch (JsonException ex)
+        {
+            SafeDiagnosticLogger.LogError("settings-load-json", ex);
             return new AppSettings();
         }
     }

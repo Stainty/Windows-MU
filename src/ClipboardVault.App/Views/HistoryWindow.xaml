@@ -125,7 +125,8 @@
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
 
-                            <TextBlock Text="Записи (Enter или двойной клик — вставить)"
+                            <TextBlock x:Name="ListHeaderTextBlock"
+                                       Text="Записи (Enter или двойной клик — вставить)"
                                        Foreground="{DynamicResource ThemeTextSecondaryBrush}"
                                        FontSize="12"
                                        Margin="0,0,0,10" />

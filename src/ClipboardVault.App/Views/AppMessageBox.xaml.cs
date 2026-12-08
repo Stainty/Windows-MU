@@ -57,11 +57,16 @@ public partial class AppMessageBox : Window
         }
     }
 
-    public static void Show(string title, string message, AppMessageKind kind = AppMessageKind.Info, Window? owner = null)
+    public static void Show(
+        string title,
+        string message,
+        AppMessageKind kind = AppMessageKind.Info,
+        Window? owner = null,
+        Action<Window?>? onDialogStateChanged = null)
     {
         var dialog = new AppMessageBox(title, message, kind);
         AttachOwner(dialog, owner);
-        dialog.ShowDialog();
+        ShowTracked(dialog, onDialogStateChanged);
     }
 
     public static bool Confirm(
@@ -71,12 +76,26 @@ public partial class AppMessageBox : Window
         string cancelText = "Отмена",
         AppMessageKind kind = AppMessageKind.Warning,
         bool isDangerConfirm = false,
-        Window? owner = null)
+        Window? owner = null,
+        Action<Window?>? onDialogStateChanged = null)
     {
         var dialog = new AppMessageBox(title, message, kind, confirmText, cancelText, isDangerConfirm);
         AttachOwner(dialog, owner);
-        dialog.ShowDialog();
+        ShowTracked(dialog, onDialogStateChanged);
         return dialog._confirmed;
+    }
+
+    private static void ShowTracked(Window dialog, Action<Window?>? onDialogStateChanged)
+    {
+        onDialogStateChanged?.Invoke(dialog);
+        try
+        {
+            dialog.ShowDialog();
+        }
+        finally
+        {
+            onDialogStateChanged?.Invoke(null);
+        }
     }
 
     private static void AttachOwner(Window dialog, Window? owner)
@@ -85,6 +104,11 @@ public partial class AppMessageBox : Window
         {
             dialog.Owner = owner;
             dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        }
+        else
+        {
+            dialog.Topmost = true;
+            dialog.ShowInTaskbar = true;
         }
     }
 

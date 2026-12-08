@@ -44,13 +44,13 @@ public sealed class WindowsAutostartService : IAutostartService
             switch (mode)
             {
                 case AutostartMode.TaskSchedulerFastStartup:
-                    RemoveRegistryRun();
                     CreateScheduledTask();
+                    RemoveRegistryRun();
                     break;
 
                 case AutostartMode.RegistryRun:
-                    DeleteScheduledTaskBestEffort();
                     SetRegistryRun();
+                    DeleteScheduledTaskBestEffort();
                     break;
 
                 default:
@@ -201,14 +201,19 @@ public sealed class WindowsAutostartService : IAutostartService
                 return (-1, string.Empty);
             }
 
-            string output = process.StandardOutput.ReadToEnd();
-            if (!process.WaitForExit(3000))
+            using var cts = new CancellationTokenSource(3000);
+            try
+            {
+                Task<string> readTask = process.StandardOutput.ReadToEndAsync(cts.Token);
+                Task waitTask = process.WaitForExitAsync(cts.Token);
+                Task.WhenAll(readTask, waitTask).GetAwaiter().GetResult();
+                return (process.ExitCode, readTask.Result);
+            }
+            catch (OperationCanceledException)
             {
                 try { process.Kill(entireProcessTree: true); } catch { }
                 return (-1, string.Empty);
             }
-
-            return (process.ExitCode, output);
         }
         catch (Exception ex)
         {

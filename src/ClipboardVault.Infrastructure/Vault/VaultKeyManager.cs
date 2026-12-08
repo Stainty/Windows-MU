@@ -60,6 +60,13 @@ public sealed class VaultKeyManager : IVaultKeyManager
 
     public VaultProtectionMode? ProtectionMode => TryReadEnvelope(out _)?.ProtectionMode;
 
+    public bool TryGetProtectionMode(out VaultProtectionMode? mode, out bool isIoError)
+    {
+        KeyEnvelope? envelope = TryReadEnvelope(out isIoError);
+        mode = envelope?.ProtectionMode;
+        return envelope is not null;
+    }
+
     public void InitializeWithDpapi()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -180,7 +187,9 @@ public sealed class VaultKeyManager : IVaultKeyManager
         KeyEnvelope? envelope = TryReadEnvelope(out bool isIoError);
         if (isIoError)
         {
-            return new VaultUnlockResult(VaultUnlockStatus.CorruptedVault, "Файл конфигурации хранилища временно недоступен для чтения.");
+            return new VaultUnlockResult(
+                VaultUnlockStatus.IoError,
+                "Файл конфигурации хранилища временно занят другим процессом. Закройте блокирующую программу и повторите попытку.");
         }
 
         if (envelope is null || envelope.Version != CurrentEnvelopeVersion ||
@@ -233,7 +242,9 @@ public sealed class VaultKeyManager : IVaultKeyManager
         KeyEnvelope? envelope = TryReadEnvelope(out bool isIoError);
         if (isIoError)
         {
-            return new VaultUnlockResult(VaultUnlockStatus.CorruptedVault, "Файл конфигурации хранилища временно недоступен для чтения.");
+            return new VaultUnlockResult(
+                VaultUnlockStatus.IoError,
+                "Файл конфигурации хранилища временно занят другим процессом. Закройте блокирующую программу и повторите попытку.");
         }
 
         if (envelope is null ||
@@ -477,28 +488,41 @@ public sealed class VaultKeyManager : IVaultKeyManager
             return null;
         }
 
-        try
+        for (int attempt = 0; attempt < 3; attempt++)
         {
-            byte[] jsonBytes = File.ReadAllBytes(VaultStoragePaths.KeyEnvelopePath);
-            return JsonSerializer.Deserialize<KeyEnvelope>(jsonBytes, JsonOptions);
+            try
+            {
+                byte[] jsonBytes = File.ReadAllBytes(VaultStoragePaths.KeyEnvelopePath);
+                isIoError = false;
+                return JsonSerializer.Deserialize<KeyEnvelope>(jsonBytes, JsonOptions);
+            }
+            catch (IOException ex) when (attempt < 2)
+            {
+                isIoError = true;
+                SafeDiagnosticLogger.LogError("read-key-envelope-io-retry", ex);
+                Thread.Sleep(60);
+            }
+            catch (IOException ex)
+            {
+                isIoError = true;
+                SafeDiagnosticLogger.LogError("read-key-envelope-io", ex);
+                return null;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                isIoError = true;
+                SafeDiagnosticLogger.LogError("read-key-envelope-access", ex);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                isIoError = false;
+                SafeDiagnosticLogger.LogError("read-key-envelope-parse", ex);
+                return null;
+            }
         }
-        catch (IOException ex)
-        {
-            isIoError = true;
-            SafeDiagnosticLogger.LogError("read-key-envelope-io", ex);
-            return null;
-        }
-        catch (UnauthorizedAccessException ex)
-        {
-            isIoError = true;
-            SafeDiagnosticLogger.LogError("read-key-envelope-access", ex);
-            return null;
-        }
-        catch (Exception ex)
-        {
-            SafeDiagnosticLogger.LogError("read-key-envelope-parse", ex);
-            return null;
-        }
+
+        return null;
     }
 
     private void WriteEmptyManifestAtomically(byte[] vaultKey)

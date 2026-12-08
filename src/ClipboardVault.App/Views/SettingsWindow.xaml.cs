@@ -7,6 +7,7 @@ using ClipboardVault.Core.Hotkeys;
 using ClipboardVault.Core.Services;
 using ClipboardVault.Core.Settings;
 using ClipboardVault.Core.Vault;
+using ClipboardVault.Infrastructure.Services;
 
 namespace ClipboardVault.App.Views;
 
@@ -23,6 +24,9 @@ public partial class SettingsWindow : Window
     private HotkeyGesture _quickClipboardGesture;
     private AutostartMode _initialAutostartMode = AutostartMode.None;
     private bool _autostartLoaded;
+    private bool _userChangedAutostart;
+    private bool _isSuppressingAutostartChecked;
+    private bool _isBusy;
 
     public SettingsWindow(
         AppSettings currentSettings,
@@ -61,7 +65,9 @@ public partial class SettingsWindow : Window
 
         PinnedWarningTextBlock.Visibility = usage.IsPinnedOverLimit ? Visibility.Visible : Visibility.Collapsed;
 
+        _isSuppressingAutostartChecked = true;
         NoAutostartRadioButton.IsChecked = true;
+        _isSuppressingAutostartChecked = false;
 
         if (_vaultKeyManager.IsUnlocked)
         {
@@ -70,6 +76,21 @@ public partial class SettingsWindow : Window
         }
 
         Loaded += OnWindowLoaded;
+        Closing += (_, e) =>
+        {
+            if (_isBusy)
+            {
+                e.Cancel = true;
+            }
+        };
+    }
+
+    private void OnAutostartRadioChecked(object sender, RoutedEventArgs e)
+    {
+        if (!_isSuppressingAutostartChecked)
+        {
+            _userChangedAutostart = true;
+        }
     }
 
     private async void OnWindowLoaded(object sender, RoutedEventArgs e)
@@ -78,21 +99,36 @@ public partial class SettingsWindow : Window
         {
             _initialAutostartMode = await _autostartService.GetCurrentModeAsync();
             _autostartLoaded = true;
-            switch (_initialAutostartMode)
+
+            if (_userChangedAutostart)
             {
-                case AutostartMode.TaskSchedulerFastStartup:
-                    TaskSchedulerRadioButton.IsChecked = true;
-                    break;
-                case AutostartMode.RegistryRun:
-                    RegistryRunRadioButton.IsChecked = true;
-                    break;
-                default:
-                    NoAutostartRadioButton.IsChecked = true;
-                    break;
+                return;
+            }
+
+            _isSuppressingAutostartChecked = true;
+            try
+            {
+                switch (_initialAutostartMode)
+                {
+                    case AutostartMode.TaskSchedulerFastStartup:
+                        TaskSchedulerRadioButton.IsChecked = true;
+                        break;
+                    case AutostartMode.RegistryRun:
+                        RegistryRunRadioButton.IsChecked = true;
+                        break;
+                    default:
+                        NoAutostartRadioButton.IsChecked = true;
+                        break;
+                }
+            }
+            finally
+            {
+                _isSuppressingAutostartChecked = false;
             }
         }
-        catch
+        catch (Exception ex)
         {
+            SafeDiagnosticLogger.LogError("settings-autostart-load", ex);
             _autostartLoaded = true;
         }
     }
@@ -313,16 +349,19 @@ public partial class SettingsWindow : Window
                 ? AutostartMode.RegistryRun
                 : AutostartMode.None;
 
+        _isBusy = true;
         SaveButton.IsEnabled = false;
         CancelButton.IsEnabled = false;
+        CloseCaptionButton.IsEnabled = false;
         SaveButton.Content = "Сохранение...";
 
         try
         {
-            if (_autostartLoaded && selectedMode != _initialAutostartMode)
+            if ((_autostartLoaded && selectedMode != _initialAutostartMode) || _userChangedAutostart)
             {
                 await _autostartService.SetModeAsync(selectedMode);
                 _initialAutostartMode = selectedMode;
+                _userChangedAutostart = false;
             }
 
             IReadOnlyList<HotkeyRegistrationResult> hotkeyResults = _applySettingsFunc(updatedSettings);
@@ -343,12 +382,15 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex)
         {
+            SafeDiagnosticLogger.LogError("settings-save", ex);
             ShowError($"Не удалось сохранить настройки: {ex.Message}");
         }
         finally
         {
+            _isBusy = false;
             SaveButton.IsEnabled = true;
             CancelButton.IsEnabled = true;
+            CloseCaptionButton.IsEnabled = true;
             SaveButton.Content = "Сохранить";
         }
     }
@@ -380,8 +422,11 @@ public partial class SettingsWindow : Window
             return;
         }
 
+        _isBusy = true;
         ChangePasswordButton.IsEnabled = false;
         SaveButton.IsEnabled = false;
+        CancelButton.IsEnabled = false;
+        CloseCaptionButton.IsEnabled = false;
         ChangePasswordButton.Content = "Сохранение...";
 
         try
@@ -408,10 +453,18 @@ public partial class SettingsWindow : Window
                 ShowError(result.ErrorMessage ?? "Не удалось обновить пароль.");
             }
         }
+        catch (Exception ex)
+        {
+            SafeDiagnosticLogger.LogError("settings-change-password", ex);
+            ShowError($"Не удалось обновить пароль: {ex.Message}");
+        }
         finally
         {
+            _isBusy = false;
             ChangePasswordButton.IsEnabled = true;
             SaveButton.IsEnabled = true;
+            CancelButton.IsEnabled = true;
+            CloseCaptionButton.IsEnabled = true;
             RefreshPasswordSectionUi();
         }
     }

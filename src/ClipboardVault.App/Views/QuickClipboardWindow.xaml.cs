@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using ClipboardVault.App.Models;
 using ClipboardVault.Core.History;
 
@@ -48,25 +49,28 @@ public partial class QuickClipboardWindow : Window
         UpdateSelectionStates();
 
         PanelScrollViewer.ScrollToVerticalOffset(0);
-        UpdateLayout();
-        PositionNearCursor();
-
         if (!IsVisible)
         {
             Show();
         }
 
         UpdateLayout();
-        PositionNearCursor();
+        PositionNearCursorPhysical();
 
         Activate();
         Focus();
         Dispatcher.BeginInvoke(SyncExternalScrollBar);
     }
 
-    private void PositionNearCursor()
+    private void PositionNearCursorPhysical()
     {
         if (!NativeMethods.GetCursorPos(out POINT cursor))
+        {
+            return;
+        }
+
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero)
         {
             return;
         }
@@ -78,38 +82,48 @@ public partial class QuickClipboardWindow : Window
             return;
         }
 
-        double scale = GetMonitorScale(monitor);
-        double invScale = 1.0 / scale;
+        double windowScale = GetWindowScale(hwnd, monitor);
+        int physWidth = Math.Max(1, (int)Math.Round((ActualWidth > 0 ? ActualWidth : 324) * windowScale));
+        int physHeight = Math.Max(1, (int)Math.Round((ActualHeight > 0 ? ActualHeight : 210) * windowScale));
+        int offset = (int)Math.Round(12 * windowScale);
 
-        double cursorX = cursor.X * invScale;
-        double cursorY = cursor.Y * invScale;
-        double workLeft = monitorInfo.rcWork.Left * invScale;
-        double workTop = monitorInfo.rcWork.Top * invScale;
-        double workRight = monitorInfo.rcWork.Right * invScale;
-        double workBottom = monitorInfo.rcWork.Bottom * invScale;
+        int physX = cursor.X + offset;
+        int physY = cursor.Y + offset;
 
-        double width = ActualWidth > 0 ? ActualWidth : 324;
-        double height = ActualHeight > 0 ? ActualHeight : 210;
-
-        double targetX = cursorX + 12;
-        double targetY = cursorY + 12;
-
-        if (targetX + width > workRight)
+        if (physX + physWidth > monitorInfo.rcWork.Right)
         {
-            targetX = Math.Max(workLeft, cursorX - width - 8);
+            physX = Math.Max(monitorInfo.rcWork.Left, cursor.X - physWidth - offset);
         }
 
-        if (targetY + height > workBottom)
+        if (physY + physHeight > monitorInfo.rcWork.Bottom)
         {
-            targetY = Math.Max(workTop, cursorY - height - 8);
+            physY = Math.Max(monitorInfo.rcWork.Top, cursor.Y - physHeight - offset);
         }
 
-        Left = Math.Max(workLeft, targetX);
-        Top = Math.Max(workTop, targetY);
+        physX = Math.Max(monitorInfo.rcWork.Left, physX);
+        physY = Math.Max(monitorInfo.rcWork.Top, physY);
+
+        const uint swpNoSize = 0x0001;
+        const uint swpNoZOrder = 0x0004;
+        const uint swpNoActivate = 0x0010;
+        NativeMethods.SetWindowPos(hwnd, IntPtr.Zero, physX, physY, 0, 0, swpNoSize | swpNoZOrder | swpNoActivate);
     }
 
-    private static double GetMonitorScale(IntPtr hMonitor)
+    private static double GetWindowScale(IntPtr hwnd, IntPtr hMonitor)
     {
+        try
+        {
+            uint winDpi = NativeMethods.GetDpiForWindow(hwnd);
+            if (winDpi >= 96)
+            {
+                return winDpi / 96.0;
+            }
+        }
+        catch
+        {
+            // Fallback ниже.
+        }
+
         try
         {
             int hr = NativeMethods.GetDpiForMonitor(hMonitor, 0 /* MDT_EFFECTIVE_DPI */, out uint dpiX, out _);
@@ -336,5 +350,12 @@ public partial class QuickClipboardWindow : Window
 
         [DllImport("shcore.dll")]
         public static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+        [DllImport("user32.dll")]
+        public static extern uint GetDpiForWindow(IntPtr hwnd);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
     }
 }

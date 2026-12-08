@@ -165,12 +165,48 @@ public sealed class AppBootstrapper : IDisposable
                     continue;
                 }
 
-                VaultProtectionMode? mode = _vaultKeyManager.ProtectionMode;
+                _vaultKeyManager.TryGetProtectionMode(out VaultProtectionMode? mode, out bool modeIoError);
+                if (modeIoError)
+                {
+                    bool retry = AppMessageBox.Confirm(
+                        "Хранилище временно занято",
+                        "Файл конфигурации хранилища временно занят другим процессом.\n\nПовторить попытку открытия?",
+                        confirmText: "Повторить",
+                        cancelText: "Отмена",
+                        kind: AppMessageKind.Warning,
+                        onDialogStateChanged: SetTrackedModal);
+
+                    if (retry)
+                    {
+                        continue;
+                    }
+
+                    break;
+                }
+
                 if (mode == VaultProtectionMode.DpapiCurrentUser)
                 {
                     VaultUnlockResult dpapiResult = _vaultKeyManager.TryUnlockWithDpapi();
                     if (dpapiResult.Status == VaultUnlockStatus.Success)
                     {
+                        break;
+                    }
+
+                    if (dpapiResult.Status == VaultUnlockStatus.IoError)
+                    {
+                        bool retry = AppMessageBox.Confirm(
+                            "Хранилище временно занято",
+                            dpapiResult.ErrorMessage ?? "Файл конфигурации хранилища временно недоступен.",
+                            confirmText: "Повторить",
+                            cancelText: "Отмена",
+                            kind: AppMessageKind.Warning,
+                            onDialogStateChanged: SetTrackedModal);
+
+                        if (retry)
+                        {
+                            continue;
+                        }
+
                         break;
                     }
 
@@ -181,7 +217,8 @@ public sealed class AppBootstrapper : IDisposable
                         confirmText: "Сбросить",
                         cancelText: "Отмена",
                         kind: AppMessageKind.Error,
-                        isDangerConfirm: true);
+                        isDangerConfirm: true,
+                        onDialogStateChanged: SetTrackedModal);
 
                     if (reset)
                     {
@@ -215,7 +252,8 @@ public sealed class AppBootstrapper : IDisposable
                     confirmText: "Сбросить",
                     cancelText: "Отмена",
                     kind: AppMessageKind.Error,
-                    isDangerConfirm: true);
+                    isDangerConfirm: true,
+                    onDialogStateChanged: SetTrackedModal);
 
                 if (resetCorrupted)
                 {
@@ -243,6 +281,11 @@ public sealed class AppBootstrapper : IDisposable
         }
     }
 
+    private void SetTrackedModal(Window? dialog)
+    {
+        _activeModalDialog = dialog;
+    }
+
     private bool? ShowModalTracked(Window dialog)
     {
         _activeModalDialog = dialog;
@@ -261,6 +304,11 @@ public sealed class AppBootstrapper : IDisposable
 
     private void EnsureHistoryLoaded()
     {
+        if (_historyService.IsLoaded)
+        {
+            return;
+        }
+
         try
         {
             _historyService.Load();
@@ -272,7 +320,8 @@ public sealed class AppBootstrapper : IDisposable
                 "Ошибка чтения истории",
                 $"Не удалось загрузить индекс истории: {ex.Message}",
                 AppMessageKind.Error,
-                _mainWindow);
+                _mainWindow,
+                SetTrackedModal);
         }
     }
 
@@ -294,7 +343,7 @@ public sealed class AppBootstrapper : IDisposable
                 string message = "Не удалось зарегистрировать некоторые горячие клавиши:\n\n• "
                     + string.Join("\n• ", errors)
                     + "\n\nВы можете переназначить сочетания в окне «Настройки».";
-                AppMessageBox.Show("Конфликт горячих клавиш", message, AppMessageKind.Warning);
+                AppMessageBox.Show("Конфликт горячих клавиш", message, AppMessageKind.Warning, onDialogStateChanged: SetTrackedModal);
             }
         }
 

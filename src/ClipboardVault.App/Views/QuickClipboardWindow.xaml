@@ -79,7 +79,7 @@
                 Padding="8">
             <StackPanel>
                 <ScrollViewer x:Name="PanelScrollViewer"
-                              MaxHeight="182"
+                              MaxHeight="320"
                               VerticalScrollBarVisibility="Hidden"
                               HorizontalScrollBarVisibility="Disabled"
                               ScrollChanged="OnPanelScrollChanged">

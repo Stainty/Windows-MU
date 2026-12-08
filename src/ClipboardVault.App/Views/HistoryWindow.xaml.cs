@@ -62,11 +62,18 @@ public partial class HistoryWindow : Window
     public void SetSaveHotkeyDisplay(string displayName)
     {
         _saveHotkeyDisplay = displayName;
+        if (EmptyListTextBlock.Visibility == Visibility.Visible && string.IsNullOrWhiteSpace(SearchTextBox.Text))
+        {
+            EmptyListTextBlock.Text = $"История пуста.\nВыделите текст или файлы и нажмите {_saveHotkeyDisplay}.";
+        }
     }
 
     public void ShowForTarget(IntPtr targetWindowHandle, IReadOnlyList<ClipboardEntry> entries)
     {
         _targetWindowHandle = targetWindowHandle;
+        ListHeaderTextBlock.Text = targetWindowHandle != IntPtr.Zero
+            ? "Записи (Enter или двойной клик — вставить)"
+            : "Записи истории";
         ExitEditMode(restoreOriginalText: false);
         _searchCts?.Cancel();
         SearchTextBox.Text = string.Empty;

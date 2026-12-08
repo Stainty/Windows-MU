@@ -160,11 +160,32 @@ public sealed class HistoryService : IDisposable
         }, cancellationToken).ConfigureAwait(false);
     }
 
+    public bool IsLoaded
+    {
+        get
+        {
+            _syncLock.Wait();
+            try
+            {
+                return _isLoaded;
+            }
+            finally
+            {
+                _syncLock.Release();
+            }
+        }
+    }
+
     public void Load()
     {
         _syncLock.Wait();
         try
         {
+            if (_isLoaded)
+            {
+                return;
+            }
+
             LoadCore();
         }
         finally

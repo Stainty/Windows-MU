@@ -43,7 +43,8 @@
                            FontWeight="SemiBold"
                            VerticalAlignment="Center" />
 
-                <Button Grid.Column="2"
+                <Button x:Name="CloseCaptionButton"
+                        Grid.Column="2"
                         Style="{StaticResource CloseCaptionButtonStyle}"
                         Content="✕"
                         Click="OnCancelClick" />
@@ -191,7 +192,8 @@
 
                             <RadioButton x:Name="TaskSchedulerRadioButton"
                                          Style="{StaticResource DarkRadioButtonStyle}"
-                                         Margin="0,0,0,8">
+                                         Margin="0,0,0,8"
+                                         Checked="OnAutostartRadioChecked">
                                 <StackPanel>
                                     <TextBlock Text="Планировщик заданий Windows (рекомендуется, быстрый старт)"
                                                Foreground="{DynamicResource ThemeTextPrimaryBrush}"
@@ -204,13 +206,15 @@
 
                             <RadioButton x:Name="RegistryRunRadioButton"
                                          Style="{StaticResource DarkRadioButtonStyle}"
-                                         Margin="0,0,0,8">
+                                         Margin="0,0,0,8"
+                                         Checked="OnAutostartRadioChecked">
                                 <TextBlock Text="Обычный автозапуск (реестр Windows)"
                                            Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
                             </RadioButton>
 
                             <RadioButton x:Name="NoAutostartRadioButton"
-                                         Style="{StaticResource DarkRadioButtonStyle}">
+                                         Style="{StaticResource DarkRadioButtonStyle}"
+                                         Checked="OnAutostartRadioChecked">
                                 <TextBlock Text="Без автозапуска"
                                            Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
                             </RadioButton>

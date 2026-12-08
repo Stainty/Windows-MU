@@ -9,6 +9,8 @@ public interface IVaultKeyManager : IDisposable
     bool IsUnlocked { get; }
     VaultProtectionMode? ProtectionMode { get; }
 
+    bool TryGetProtectionMode(out VaultProtectionMode? mode, out bool isIoError);
+
     void InitializeWithDpapi();
 
     void InitializeWithPassword(string password);
