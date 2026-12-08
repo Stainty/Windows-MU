@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Security;
+using System.Security.Principal;
 using System.Text;
 using ClipboardVault.Core.Services;
 using Microsoft.Win32;
@@ -16,40 +17,48 @@ public sealed class WindowsAutostartService : IAutostartService
     private const string RegistryRunSubKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
     private const string RegistryValueName = "ClipboardVault";
 
-    public AutostartMode GetCurrentMode()
+    public Task<AutostartMode> GetCurrentModeAsync(CancellationToken cancellationToken = default)
     {
-        if (IsTaskScheduled())
+        return Task.Run(() =>
         {
-            return AutostartMode.TaskSchedulerFastStartup;
-        }
+            cancellationToken.ThrowIfCancellationRequested();
+            if (IsTaskScheduledForCurrentExe())
+            {
+                return AutostartMode.TaskSchedulerFastStartup;
+            }
 
-        if (IsRegistryRunConfigured())
-        {
-            return AutostartMode.RegistryRun;
-        }
+            if (IsRegistryRunConfiguredForCurrentExe())
+            {
+                return AutostartMode.RegistryRun;
+            }
 
-        return AutostartMode.None;
+            return AutostartMode.None;
+        }, cancellationToken);
     }
 
-    public void SetMode(AutostartMode mode)
+    public Task SetModeAsync(AutostartMode mode, CancellationToken cancellationToken = default)
     {
-        switch (mode)
+        return Task.Run(() =>
         {
-            case AutostartMode.TaskSchedulerFastStartup:
-                RemoveRegistryRun();
-                CreateScheduledTask();
-                break;
+            cancellationToken.ThrowIfCancellationRequested();
+            switch (mode)
+            {
+                case AutostartMode.TaskSchedulerFastStartup:
+                    RemoveRegistryRun();
+                    CreateScheduledTask();
+                    break;
 
-            case AutostartMode.RegistryRun:
-                DeleteScheduledTaskBestEffort();
-                SetRegistryRun();
-                break;
+                case AutostartMode.RegistryRun:
+                    DeleteScheduledTaskBestEffort();
+                    SetRegistryRun();
+                    break;
 
-            default:
-                RemoveRegistryRun();
-                DeleteScheduledTaskBestEffort();
-                break;
-        }
+                default:
+                    RemoveRegistryRun();
+                    DeleteScheduledTaskBestEffort();
+                    break;
+            }
+        }, cancellationToken);
     }
 
     private static string GetExecutablePath()
@@ -58,30 +67,22 @@ public sealed class WindowsAutostartService : IAutostartService
             ?? throw new InvalidOperationException("Не удалось определить путь к исполняемому файлу приложения.");
     }
 
-    private static bool IsTaskScheduled()
+    private static bool IsTaskScheduledForCurrentExe()
     {
         try
         {
-            using var process = Process.Start(new ProcessStartInfo
-            {
-                FileName = "schtasks.exe",
-                Arguments = $"/Query /TN \"{TaskName}\"",
-                CreateNoWindow = true,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
-            });
-
-            if (process is null)
+            var (exitCode, output) = RunSchtasksWithOutput($"/Query /TN \"{TaskName}\" /XML");
+            if (exitCode != 0 || string.IsNullOrWhiteSpace(output))
             {
                 return false;
             }
 
-            process.WaitForExit(3000);
-            return process.ExitCode == 0;
+            string currentExe = GetExecutablePath();
+            return output.Contains(currentExe, StringComparison.OrdinalIgnoreCase);
         }
-        catch
+        catch (Exception ex)
         {
+            SafeDiagnosticLogger.LogError("autostart-query-task", ex);
             return false;
         }
     }
@@ -90,16 +91,23 @@ public sealed class WindowsAutostartService : IAutostartService
     {
         string exePath = GetExecutablePath();
         string escapedExe = SecurityElement.Escape(exePath);
+        string userSid = WindowsIdentity.GetCurrent().User?.Value ?? string.Empty;
+        string userIdElement = !string.IsNullOrEmpty(userSid)
+            ? $"<UserId>{SecurityElement.Escape(userSid)}</UserId>"
+            : string.Empty;
+
         string xml = $"""
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <Triggers>
     <LogonTrigger>
       <Enabled>true</Enabled>
+      {userIdElement}
     </LogonTrigger>
   </Triggers>
   <Principals>
     <Principal id="Author">
+      {userIdElement}
       <LogonType>InteractiveToken</LogonType>
       <RunLevel>LeastPrivilege</RunLevel>
     </Principal>
@@ -160,7 +168,8 @@ public sealed class WindowsAutostartService : IAutostartService
 
     private static void DeleteScheduledTaskBestEffort()
     {
-        if (!IsTaskScheduled())
+        var (queryCode, _) = RunSchtasksWithOutput($"/Query /TN \"{TaskName}\"");
+        if (queryCode != 0)
         {
             return;
         }
@@ -170,6 +179,41 @@ public sealed class WindowsAutostartService : IAutostartService
         if (exitCode != 0)
         {
             RunSchtasks(args, elevate: true);
+        }
+    }
+
+    private static (int ExitCode, string Output) RunSchtasksWithOutput(string arguments)
+    {
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo
+            {
+                FileName = "schtasks.exe",
+                Arguments = arguments,
+                CreateNoWindow = true,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            });
+
+            if (process is null)
+            {
+                return (-1, string.Empty);
+            }
+
+            string output = process.StandardOutput.ReadToEnd();
+            if (!process.WaitForExit(3000))
+            {
+                try { process.Kill(entireProcessTree: true); } catch { }
+                return (-1, string.Empty);
+            }
+
+            return (process.ExitCode, output);
+        }
+        catch (Exception ex)
+        {
+            SafeDiagnosticLogger.LogError("schtasks-query", ex);
+            return (-1, string.Empty);
         }
     }
 
@@ -202,19 +246,31 @@ public sealed class WindowsAutostartService : IAutostartService
                 return -1;
             }
 
-            process.WaitForExit(10000);
+            if (!process.WaitForExit(10000))
+            {
+                try { process.Kill(entireProcessTree: true); } catch { }
+                return -1;
+            }
+
             return process.ExitCode;
         }
-        catch
+        catch (Exception ex)
         {
+            SafeDiagnosticLogger.LogError("schtasks-exec", ex);
             return -1;
         }
     }
 
-    private static bool IsRegistryRunConfigured()
+    private static bool IsRegistryRunConfiguredForCurrentExe()
     {
         using RegistryKey? key = Registry.CurrentUser.OpenSubKey(RegistryRunSubKey, writable: false);
-        return key?.GetValue(RegistryValueName) is string value && !string.IsNullOrWhiteSpace(value);
+        if (key?.GetValue(RegistryValueName) is not string value || string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        string currentExe = GetExecutablePath();
+        return value.Contains(currentExe, StringComparison.OrdinalIgnoreCase);
     }
 
     private static void SetRegistryRun()

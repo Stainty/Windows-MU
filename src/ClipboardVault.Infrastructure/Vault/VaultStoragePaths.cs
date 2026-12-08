@@ -27,23 +27,32 @@ public static class VaultStoragePaths
     public static void EnsureTempRootCreated()
     {
         Directory.CreateDirectory(AppDataRoot);
-        DirectoryInfo tempInfo = Directory.CreateDirectory(TempDirectory);
-        ApplyCurrentUserOnlyAcl(tempInfo);
+        if (!Directory.Exists(TempDirectory))
+        {
+            DirectoryInfo tempInfo = Directory.CreateDirectory(TempDirectory);
+            ApplyCurrentUserOnlyAcl(tempInfo);
+        }
     }
 
     public static void EnsureVaultDirectoriesCreated()
     {
         Directory.CreateDirectory(AppDataRoot);
-        DirectoryInfo vaultInfo = Directory.CreateDirectory(VaultDirectory);
-        ApplyCurrentUserOnlyAcl(vaultInfo);
 
-        if (!vaultInfo.Attributes.HasFlag(FileAttributes.Hidden))
+        if (!Directory.Exists(VaultDirectory))
         {
-            vaultInfo.Attributes |= FileAttributes.Hidden;
+            DirectoryInfo vaultInfo = Directory.CreateDirectory(VaultDirectory);
+            ApplyCurrentUserOnlyAcl(vaultInfo);
+            if (!vaultInfo.Attributes.HasFlag(FileAttributes.Hidden))
+            {
+                vaultInfo.Attributes |= FileAttributes.Hidden;
+            }
         }
 
-        DirectoryInfo objectsInfo = Directory.CreateDirectory(ObjectsDirectory);
-        ApplyCurrentUserOnlyAcl(objectsInfo);
+        if (!Directory.Exists(ObjectsDirectory))
+        {
+            DirectoryInfo objectsInfo = Directory.CreateDirectory(ObjectsDirectory);
+            ApplyCurrentUserOnlyAcl(objectsInfo);
+        }
     }
 
     private static void ApplyCurrentUserOnlyAcl(DirectoryInfo directory)

@@ -13,6 +13,7 @@ public sealed class WindowsTrayService : ITrayService
     private NotifyIcon? _notifyIcon;
     private ContextMenuStrip? _contextMenu;
     private ToolStripMenuItem? _lockOrUnlockItem;
+    private Font? _openItemFont;
     private Icon? _ownedIcon;
     private bool _disposed;
 
@@ -65,9 +66,10 @@ public sealed class WindowsTrayService : ITrayService
             BackColor = Color.FromArgb(21, 30, 46)
         };
 
+        _openItemFont = new Font("Segoe UI", 9.5f, FontStyle.Bold);
         var openItem = new ToolStripMenuItem("Открыть")
         {
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold)
+            Font = _openItemFont
         };
         openItem.Click += (_, _) => OpenRequested?.Invoke(this, EventArgs.Empty);
 
@@ -121,6 +123,9 @@ public sealed class WindowsTrayService : ITrayService
 
         _contextMenu?.Dispose();
         _contextMenu = null;
+
+        _openItemFont?.Dispose();
+        _openItemFont = null;
 
         _ownedIcon?.Dispose();
         _ownedIcon = null;

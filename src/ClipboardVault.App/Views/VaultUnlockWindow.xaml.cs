@@ -6,6 +6,7 @@ namespace ClipboardVault.App.Views;
 public partial class VaultUnlockWindow : Window
 {
     private readonly IVaultKeyManager _vaultKeyManager;
+    private bool _isBusy;
 
     public bool ResetRequested { get; private set; }
 
@@ -14,6 +15,13 @@ public partial class VaultUnlockWindow : Window
         _vaultKeyManager = vaultKeyManager;
         InitializeComponent();
         Loaded += (_, _) => PasswordBoxInput.Focus();
+        Closing += (_, e) =>
+        {
+            if (_isBusy)
+            {
+                e.Cancel = true;
+            }
+        };
     }
 
     private async void OnUnlockClick(object sender, RoutedEventArgs e)
@@ -88,8 +96,10 @@ public partial class VaultUnlockWindow : Window
 
     private void SetBusy(bool busy)
     {
+        _isBusy = busy;
         UnlockButton.IsEnabled = !busy;
         CancelButton.IsEnabled = !busy;
+        CloseCaptionButton.IsEnabled = !busy;
         ResetButton.IsEnabled = !busy;
         PasswordBoxInput.IsEnabled = !busy;
         UnlockButton.Content = busy ? "Проверка..." : "Открыть";

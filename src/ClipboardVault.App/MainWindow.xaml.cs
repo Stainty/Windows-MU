@@ -1,5 +1,6 @@
 ﻿using System.ComponentModel;
 using System.Windows;
+using ClipboardVault.Core.Formatting;
 using ClipboardVault.Core.History;
 using ClipboardVault.Core.Settings;
 using ClipboardVault.Core.Vault;
@@ -46,10 +47,14 @@ public partial class MainWindow : Window
         string stateLabel = isUnlocked ? "разблокировано" : "заблокировано";
         string overLimitNote = usage.IsPinnedOverLimit ? " [ПРЕВЫШЕН ЛИМИТ ЗАКРЕПЛЁННЫМИ]" : string.Empty;
 
+        SaveHotkeyHintTextBlock.Text = $"• {settings.SaveClipboardHotkey.DisplayName} — скопировать выделение и сохранить в историю";
+        PasteHotkeyHintTextBlock.Text = $"• {settings.PasteLatestHotkey.DisplayName} — вставить последнюю сохранённую запись";
+        HistoryHotkeyHintTextBlock.Text = $"• {settings.OpenHistoryHotkey.DisplayName} — открыть окно истории для выбора и вставки";
+        QuickHotkeyHintTextBlock.Text = $"• {settings.QuickClipboardHotkey.DisplayName} — быстрый буфер обмена (возле курсора)";
+
         VaultStatusTextBlock.Text =
             $"Хранилище: {stateLabel} • Режим: {modeLabel} • Записей: {entryCount}\n" +
-            $"Объём: {FormatBytes(usage.UsedBytes)} / {FormatBytes(usage.LimitBytes)} (свободно: {FormatBytes(usage.FreeBytes)}){overLimitNote}\n" +
-            $"Клавиши: {settings.SaveClipboardHotkey.DisplayName} / {settings.PasteLatestHotkey.DisplayName} / {settings.OpenHistoryHotkey.DisplayName} / {settings.QuickClipboardHotkey.DisplayName}\n" +
+            $"Объём: {ByteSizeFormatter.Format(usage.UsedBytes)} / {ByteSizeFormatter.Format(usage.LimitBytes)} (свободно: {ByteSizeFormatter.Format(usage.FreeBytes)}){overLimitNote}\n" +
             $"Путь: {vaultPath}";
     }
 
@@ -61,17 +66,6 @@ public partial class MainWindow : Window
     private void OnOpenSettingsClick(object sender, RoutedEventArgs e)
     {
         _openSettingsAction?.Invoke();
-    }
-
-    private static string FormatBytes(long bytes)
-    {
-        if (bytes < 1024)
-        {
-            return $"{bytes} Б";
-        }
-
-        double kb = bytes / 1024.0;
-        return kb < 1024 ? $"{kb:F1} КБ" : $"{kb / 1024.0:F2} МБ";
     }
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)

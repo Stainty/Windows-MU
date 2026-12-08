@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using ClipboardVault.Core.History;
 using ClipboardVault.Core.Vault;
+using ClipboardVault.Infrastructure.IO;
 
 namespace ClipboardVault.Infrastructure.Vault;
 
@@ -49,7 +50,6 @@ public sealed class VaultFileRepository : IVaultRepository
     {
         VaultStoragePaths.EnsureVaultDirectoriesCreated();
 
-        string manifestTempPath = VaultStoragePaths.ManifestPath + ".tmp";
         byte[] manifestJson = JsonSerializer.SerializeToUtf8Bytes(updatedManifest, JsonOptions);
         byte[] encryptedManifest;
         try
@@ -61,15 +61,7 @@ public sealed class VaultFileRepository : IVaultRepository
             CryptographicOperations.ZeroMemory(manifestJson);
         }
 
-        try
-        {
-            WriteFileAtomically(manifestTempPath, VaultStoragePaths.ManifestPath, encryptedManifest);
-        }
-        catch
-        {
-            TryDeleteFile(manifestTempPath);
-            throw;
-        }
+        AtomicFileHelper.WriteAllBytesAtomically(VaultStoragePaths.ManifestPath, encryptedManifest);
     }
 
     public void SaveTextEntry(byte[] vaultKey, VaultManifest updatedManifest, ClipboardEntry newEntry, string text)
@@ -77,8 +69,6 @@ public sealed class VaultFileRepository : IVaultRepository
         VaultStoragePaths.EnsureVaultDirectoriesCreated();
 
         string objectPath = Path.Combine(VaultStoragePaths.ObjectsDirectory, newEntry.ObjectFileName);
-        string objectTempPath = objectPath + ".tmp";
-        string manifestTempPath = VaultStoragePaths.ManifestPath + ".tmp";
 
         byte[] plaintext = Encoding.UTF8.GetBytes(text);
         byte[] encryptedObject;
@@ -104,14 +94,12 @@ public sealed class VaultFileRepository : IVaultRepository
 
         try
         {
-            WriteFileAtomically(objectTempPath, objectPath, encryptedObject);
-            WriteFileAtomically(manifestTempPath, VaultStoragePaths.ManifestPath, encryptedManifest);
+            AtomicFileHelper.WriteAllBytesAtomically(objectPath, encryptedObject);
+            AtomicFileHelper.WriteAllBytesAtomically(VaultStoragePaths.ManifestPath, encryptedManifest);
         }
         catch
         {
-            TryDeleteFile(objectTempPath);
-            TryDeleteFile(manifestTempPath);
-            TryDeleteFile(objectPath);
+            AtomicFileHelper.TryDeleteFile(objectPath);
             throw;
         }
     }
@@ -213,7 +201,7 @@ public sealed class VaultFileRepository : IVaultRepository
             DiscardStagedFiles(stagedItems);
             foreach (string moved in movedPaths)
             {
-                TryDeleteFile(moved);
+                AtomicFileHelper.TryDeleteFile(moved);
             }
 
             throw;
@@ -225,7 +213,7 @@ public sealed class VaultFileRepository : IVaultRepository
         foreach (StoredFileItem item in stagedItems)
         {
             string tempPath = Path.Combine(VaultStoragePaths.ObjectsDirectory, item.ObjectFileName + ".tmp");
-            TryDeleteFile(tempPath);
+            AtomicFileHelper.TryDeleteFile(tempPath);
         }
     }
 
@@ -339,7 +327,7 @@ public sealed class VaultFileRepository : IVaultRepository
             }
 
             string objectPath = Path.Combine(VaultStoragePaths.ObjectsDirectory, fileName);
-            TryDeleteFile(objectPath);
+            AtomicFileHelper.TryDeleteFile(objectPath);
         }
     }
 
@@ -352,7 +340,7 @@ public sealed class VaultFileRepository : IVaultRepository
 
         foreach (string file in Directory.EnumerateFiles(VaultStoragePaths.ObjectsDirectory))
         {
-            TryDeleteFile(file);
+            AtomicFileHelper.TryDeleteFile(file);
         }
     }
 
@@ -387,7 +375,7 @@ public sealed class VaultFileRepository : IVaultRepository
             string fileName = Path.GetFileName(filePath);
             if (!referenced.Contains(fileName))
             {
-                TryDeleteFile(filePath);
+                AtomicFileHelper.TryDeleteFile(filePath);
             }
         }
     }
@@ -398,7 +386,7 @@ public sealed class VaultFileRepository : IVaultRepository
         {
             foreach (string tmp in Directory.EnumerateFiles(VaultStoragePaths.VaultDirectory, "*.tmp"))
             {
-                TryDeleteFile(tmp);
+                AtomicFileHelper.TryDeleteFile(tmp);
             }
         }
 
@@ -406,34 +394,8 @@ public sealed class VaultFileRepository : IVaultRepository
         {
             foreach (string tmp in Directory.EnumerateFiles(VaultStoragePaths.ObjectsDirectory, "*.tmp"))
             {
-                TryDeleteFile(tmp);
+                AtomicFileHelper.TryDeleteFile(tmp);
             }
-        }
-    }
-
-    private static void WriteFileAtomically(string tempPath, string targetPath, byte[] data)
-    {
-        using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            fs.Write(data, 0, data.Length);
-            fs.Flush(flushToDisk: true);
-        }
-
-        File.Move(tempPath, targetPath, overwrite: true);
-    }
-
-    private static void TryDeleteFile(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch
-        {
-            // Очистка временных файлов в режиме best-effort.
         }
     }
 }

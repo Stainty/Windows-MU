@@ -1,4 +1,5 @@
 using System.IO;
+using ClipboardVault.Core.Services;
 using ClipboardVault.Infrastructure.Vault;
 
 namespace ClipboardVault.Infrastructure.Services;
@@ -12,6 +13,8 @@ public static class SafeDiagnosticLogger
     private static readonly object SyncLock = new();
 
     private static string LogFilePath => Path.Combine(VaultStoragePaths.AppDataRoot, "Logs", "app.log");
+
+    public static IDiagnosticLogger Instance { get; } = new Adapter();
 
     public static void LogError(string stage, Exception exception)
     {
@@ -38,5 +41,11 @@ public static class SafeDiagnosticLogger
         {
             // Ошибка записи диагностического лога не должна прерывать работу приложения.
         }
+    }
+
+    private sealed class Adapter : IDiagnosticLogger
+    {
+        void IDiagnosticLogger.LogError(string stage, Exception exception) =>
+            SafeDiagnosticLogger.LogError(stage, exception);
     }
 }

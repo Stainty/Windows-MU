@@ -185,30 +185,90 @@ public sealed class WindowsClipboardService : IClipboardService
         return new ClipboardWriteResult(false, "Буфер обмена временно недоступен.");
     }
 
-    public IReadOnlyList<string>? TryGetCurrentFileDropPaths()
+    public bool TryGetCurrentFileDropPaths(out IReadOnlyList<string>? filePaths)
     {
-        try
+        for (int attempt = 0; attempt < MaxRetries; attempt++)
         {
-            if (!Clipboard.ContainsFileDropList())
+            try
             {
-                return null;
-            }
-
-            StringCollection dropList = Clipboard.GetFileDropList();
-            var paths = new List<string>(dropList.Count);
-            foreach (string? item in dropList)
-            {
-                if (!string.IsNullOrWhiteSpace(item))
+                if (!Clipboard.ContainsFileDropList())
                 {
-                    paths.Add(item);
+                    filePaths = null;
+                    return true;
                 }
-            }
 
-            return paths;
+                StringCollection dropList = Clipboard.GetFileDropList();
+                var paths = new List<string>(dropList.Count);
+                foreach (string? item in dropList)
+                {
+                    if (!string.IsNullOrWhiteSpace(item))
+                    {
+                        paths.Add(item);
+                    }
+                }
+
+                filePaths = paths;
+                return true;
+            }
+            catch (ExternalException) when (attempt < MaxRetries - 1)
+            {
+                Thread.Sleep(RetryDelayMs);
+            }
+            catch (ExternalException ex)
+            {
+                SafeDiagnosticLogger.LogError("clipboard-get-filedrop", ex);
+                filePaths = null;
+                return false;
+            }
         }
-        catch (ExternalException)
+
+        filePaths = null;
+        return false;
+    }
+
+    public void ClearIfContainsPathsUnder(string rootDirectory)
+    {
+        if (!TryGetCurrentFileDropPaths(out IReadOnlyList<string>? paths) || paths is null || paths.Count == 0)
         {
-            return null;
+            return;
+        }
+
+        string normalizedRoot = Path.GetFullPath(rootDirectory).TrimEnd(Path.DirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+
+        bool referencesRoot = paths.Any(p =>
+        {
+            try
+            {
+                return Path.GetFullPath(p).StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        });
+
+        if (!referencesRoot)
+        {
+            return;
+        }
+
+        for (int attempt = 0; attempt < MaxRetries; attempt++)
+        {
+            try
+            {
+                Clipboard.Clear();
+                return;
+            }
+            catch (ExternalException) when (attempt < MaxRetries - 1)
+            {
+                Thread.Sleep(RetryDelayMs);
+            }
+            catch (ExternalException ex)
+            {
+                SafeDiagnosticLogger.LogError("clipboard-clear-staging", ex);
+                return;
+            }
         }
     }
 }

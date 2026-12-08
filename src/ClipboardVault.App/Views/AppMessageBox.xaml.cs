@@ -37,6 +37,7 @@ public partial class AppMessageBox : Window
         if (isDangerConfirm)
         {
             ConfirmButton.Style = (Style)FindResource("DangerButtonStyle");
+            ConfirmButton.IsDefault = false;
         }
 
         switch (kind)

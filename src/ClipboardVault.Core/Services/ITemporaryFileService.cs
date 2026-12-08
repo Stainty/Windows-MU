@@ -10,4 +10,6 @@ public interface ITemporaryFileService : IDisposable
     void TrackActiveStagingDirectory(string stagingDirectory);
 
     void CleanupStaleDirectoriesOnStartup(IReadOnlyList<string>? currentClipboardFiles);
+
+    void CleanupAllOnLockOrExit();
 }

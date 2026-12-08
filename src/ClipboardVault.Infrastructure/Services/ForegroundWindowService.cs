@@ -4,7 +4,7 @@ using ClipboardVault.Core.Services;
 namespace ClipboardVault.Infrastructure.Services;
 
 /// <summary>
-/// Возврат фокуса целевому окну и отправка сочетания Ctrl+V через Win32 SendInput.
+/// Возврат фокуса целевому окну и отправка сочетаний Ctrl+C / Ctrl+V через Win32 SendInput.
 /// </summary>
 public sealed class ForegroundWindowService : IForegroundWindowService
 {
@@ -29,7 +29,7 @@ public sealed class ForegroundWindowService : IForegroundWindowService
         return NativeMethods.GetForegroundWindow();
     }
 
-    public bool CopySelection()
+    public CopySelectionOutcome CopySelection()
     {
         WaitForModifiersRelease();
 
@@ -37,16 +37,16 @@ public sealed class ForegroundWindowService : IForegroundWindowService
 
         var inputs = new INPUT[]
         {
-            CreateKeyInput(VkControl, keyUp: false),
+            CreateKeyInput(VkLControl, keyUp: false),
             CreateKeyInput(VkC, keyUp: false),
             CreateKeyInput(VkC, keyUp: true),
-            CreateKeyInput(VkControl, keyUp: true)
+            CreateKeyInput(VkLControl, keyUp: true)
         };
 
         uint sent = NativeMethods.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
         if (sent != inputs.Length)
         {
-            return false;
+            return CopySelectionOutcome.Failed;
         }
 
         for (int i = 0; i < 20; i++)
@@ -54,33 +54,81 @@ public sealed class ForegroundWindowService : IForegroundWindowService
             Thread.Sleep(20);
             if (NativeMethods.GetClipboardSequenceNumber() != seqBefore)
             {
-                return true;
+                return CopySelectionOutcome.CopiedNew;
             }
         }
 
-        return false;
+        // Если выделения не было, но в буфере уже лежит содержимое, разрешаем fallback-чтение буфера.
+        return CopySelectionOutcome.FallbackExistingClipboard;
     }
 
-    public bool RestoreFocusAndPaste(IntPtr targetWindowHandle)
+    public bool ActivateTargetWindow(IntPtr targetWindowHandle)
     {
-        WaitForModifiersRelease();
-
-        if (targetWindowHandle != IntPtr.Zero && NativeMethods.GetForegroundWindow() != targetWindowHandle)
+        if (targetWindowHandle == IntPtr.Zero)
         {
-            if (!NativeMethods.SetForegroundWindow(targetWindowHandle))
+            return false;
+        }
+
+        if (NativeMethods.GetForegroundWindow() == targetWindowHandle)
+        {
+            return true;
+        }
+
+        if (NativeMethods.SetForegroundWindow(targetWindowHandle))
+        {
+            return true;
+        }
+
+        // Fallback через AttachThreadInput к потоку текущего foreground-окна.
+        IntPtr currentForeground = NativeMethods.GetForegroundWindow();
+        uint currentThread = NativeMethods.GetCurrentThreadId();
+        uint foregroundThread = currentForeground != IntPtr.Zero
+            ? NativeMethods.GetWindowThreadProcessId(currentForeground, out _)
+            : 0;
+        uint targetThread = NativeMethods.GetWindowThreadProcessId(targetWindowHandle, out _);
+
+        bool attachedForeground = false;
+        bool attachedTarget = false;
+        try
+        {
+            if (foregroundThread != 0 && foregroundThread != currentThread)
             {
-                return false;
+                attachedForeground = NativeMethods.AttachThreadInput(currentThread, foregroundThread, true);
             }
 
-            Thread.Sleep(40);
+            if (targetThread != 0 && targetThread != currentThread)
+            {
+                attachedTarget = NativeMethods.AttachThreadInput(currentThread, targetThread, true);
+            }
+
+            NativeMethods.BringWindowToTop(targetWindowHandle);
+            return NativeMethods.SetForegroundWindow(targetWindowHandle);
         }
+        finally
+        {
+            if (attachedTarget)
+            {
+                NativeMethods.AttachThreadInput(currentThread, targetThread, false);
+            }
+
+            if (attachedForeground)
+            {
+                NativeMethods.AttachThreadInput(currentThread, foregroundThread, false);
+            }
+        }
+    }
+
+    public bool SendPasteShortcut()
+    {
+        WaitForModifiersRelease();
+        Thread.Sleep(30);
 
         var inputs = new INPUT[]
         {
-            CreateKeyInput(VkControl, keyUp: false),
+            CreateKeyInput(VkLControl, keyUp: false),
             CreateKeyInput(VkV, keyUp: false),
             CreateKeyInput(VkV, keyUp: true),
-            CreateKeyInput(VkControl, keyUp: true)
+            CreateKeyInput(VkLControl, keyUp: true)
         };
 
         uint sent = NativeMethods.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
@@ -99,15 +147,27 @@ public sealed class ForegroundWindowService : IForegroundWindowService
             Thread.Sleep(15);
         }
 
-        // Если пользователь всё ещё удерживает Alt/Win/Shift, принудительно отпускаем их логическое состояние,
-        // чтобы SendInput(Ctrl+C / Ctrl+V) не превратился в Ctrl+Alt+...
+        // Чтобы синтетический KEYUP Alt не активировал системное меню Win32-окна,
+        // сначала кратковременно нажимаем и отпускаем Ctrl только при наличии зажатых модификаторов.
         var releaseInputs = new List<INPUT>();
+        bool hasHeldAlt = IsKeyDown(VkLMenu) || IsKeyDown(VkRMenu);
+        if (hasHeldAlt)
+        {
+            releaseInputs.Add(CreateKeyInput(VkLControl, keyUp: false));
+        }
+
         AddKeyUpIfDown(releaseInputs, VkLMenu);
         AddKeyUpIfDown(releaseInputs, VkRMenu);
         AddKeyUpIfDown(releaseInputs, VkLWin);
         AddKeyUpIfDown(releaseInputs, VkRWin);
         AddKeyUpIfDown(releaseInputs, VkLShift);
         AddKeyUpIfDown(releaseInputs, VkRShift);
+
+        if (hasHeldAlt || IsKeyDown(VkLControl))
+        {
+            releaseInputs.Add(CreateKeyInput(VkLControl, keyUp: true));
+        }
+
         AddKeyUpIfDown(releaseInputs, VkRControl);
 
         if (releaseInputs.Count > 0)
@@ -213,6 +273,20 @@ public sealed class ForegroundWindowService : IForegroundWindowService
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool BringWindowToTop(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+        [DllImport("kernel32.dll")]
+        public static extern uint GetCurrentThreadId();
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, [MarshalAs(UnmanagedType.Bool)] bool fAttach);
 
         [DllImport("user32.dll")]
         public static extern short GetAsyncKeyState(int vKey);

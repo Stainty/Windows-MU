@@ -68,6 +68,22 @@ public sealed class TemporaryFileService : ITemporaryFileService
         }
     }
 
+    public void CleanupAllOnLockOrExit()
+    {
+        _activeStagingDirectory = null;
+        _clipboardService.ClearIfContainsPathsUnder(VaultStoragePaths.TempDirectory);
+
+        if (!Directory.Exists(VaultStoragePaths.TempDirectory))
+        {
+            return;
+        }
+
+        foreach (string dir in Directory.EnumerateDirectories(VaultStoragePaths.TempDirectory))
+        {
+            TryDeleteDirectory(dir);
+        }
+    }
+
     private void OnClipboardUpdated()
     {
         if (_disposed || string.IsNullOrEmpty(_activeStagingDirectory))
@@ -75,7 +91,12 @@ public sealed class TemporaryFileService : ITemporaryFileService
             return;
         }
 
-        IReadOnlyList<string>? currentFiles = _clipboardService.TryGetCurrentFileDropPaths();
+        // Если буфер обмена временно занят другим процессом, не удаляем активные файлы преждевременно.
+        if (!_clipboardService.TryGetCurrentFileDropPaths(out IReadOnlyList<string>? currentFiles))
+        {
+            return;
+        }
+
         if (!IsDirectoryReferencedByClipboard(_activeStagingDirectory, currentFiles))
         {
             string dirToDelete = _activeStagingDirectory;
@@ -126,9 +147,9 @@ public sealed class TemporaryFileService : ITemporaryFileService
                 Directory.Delete(directoryPath, recursive: true);
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // Удаление временных файлов — best-effort; оставшиеся папки будут очищены при следующем запуске.
+            SafeDiagnosticLogger.LogError("temp-dir-delete", ex);
         }
     }
 
@@ -141,6 +162,7 @@ public sealed class TemporaryFileService : ITemporaryFileService
 
         _disposed = true;
         _listenerWindow.Dispose();
+        CleanupAllOnLockOrExit();
     }
 
     private sealed class ClipboardListenerWindow : NativeWindow, IDisposable

@@ -12,7 +12,7 @@ public enum AutostartMode
 /// </summary>
 public interface IAutostartService
 {
-    AutostartMode GetCurrentMode();
+    Task<AutostartMode> GetCurrentModeAsync(CancellationToken cancellationToken = default);
 
-    void SetMode(AutostartMode mode);
+    Task SetModeAsync(AutostartMode mode, CancellationToken cancellationToken = default);
 }

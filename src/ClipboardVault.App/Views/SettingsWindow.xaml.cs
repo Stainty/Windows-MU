@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using ClipboardVault.Core.Formatting;
 using ClipboardVault.Core.History;
 using ClipboardVault.Core.Hotkeys;
 using ClipboardVault.Core.Services;
@@ -20,7 +21,8 @@ public partial class SettingsWindow : Window
     private HotkeyGesture _pasteGesture;
     private HotkeyGesture _historyGesture;
     private HotkeyGesture _quickClipboardGesture;
-    private readonly AutostartMode _initialAutostartMode;
+    private AutostartMode _initialAutostartMode = AutostartMode.None;
+    private bool _autostartLoaded;
 
     public SettingsWindow(
         AppSettings currentSettings,
@@ -37,6 +39,9 @@ public partial class SettingsWindow : Window
 
         InitializeComponent();
 
+        MaxHeight = Math.Max(460, SystemParameters.WorkArea.Height * 0.90);
+        ContentScrollViewer.MaxHeight = Math.Max(260, SystemParameters.WorkArea.Height * 0.90 - 110);
+
         _saveGesture = currentSettings.SaveClipboardHotkey;
         _pasteGesture = currentSettings.PasteLatestHotkey;
         _historyGesture = currentSettings.OpenHistoryHotkey;
@@ -51,29 +56,44 @@ public partial class SettingsWindow : Window
         MaxStorageMbTextBox.Text = limitMb.ToString();
 
         UsageSummaryTextBlock.Text =
-            $"Занято: {FormatBytes(usage.UsedBytes)} (закреплено: {FormatBytes(usage.PinnedBytes)}) • " +
-            $"Лимит: {FormatBytes(usage.LimitBytes)} • Свободно: {FormatBytes(usage.FreeBytes)}";
+            $"Занято: {ByteSizeFormatter.Format(usage.UsedBytes)} (закреплено: {ByteSizeFormatter.Format(usage.PinnedBytes)}) • " +
+            $"Лимит: {ByteSizeFormatter.Format(usage.LimitBytes)} • Свободно: {ByteSizeFormatter.Format(usage.FreeBytes)}";
 
         PinnedWarningTextBlock.Visibility = usage.IsPinnedOverLimit ? Visibility.Visible : Visibility.Collapsed;
 
-        _initialAutostartMode = _autostartService.GetCurrentMode();
-        switch (_initialAutostartMode)
-        {
-            case AutostartMode.TaskSchedulerFastStartup:
-                TaskSchedulerRadioButton.IsChecked = true;
-                break;
-            case AutostartMode.RegistryRun:
-                RegistryRunRadioButton.IsChecked = true;
-                break;
-            default:
-                NoAutostartRadioButton.IsChecked = true;
-                break;
-        }
+        NoAutostartRadioButton.IsChecked = true;
 
         if (_vaultKeyManager.IsUnlocked)
         {
             ChangePasswordCard.Visibility = Visibility.Visible;
             RefreshPasswordSectionUi();
+        }
+
+        Loaded += OnWindowLoaded;
+    }
+
+    private async void OnWindowLoaded(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _initialAutostartMode = await _autostartService.GetCurrentModeAsync();
+            _autostartLoaded = true;
+            switch (_initialAutostartMode)
+            {
+                case AutostartMode.TaskSchedulerFastStartup:
+                    TaskSchedulerRadioButton.IsChecked = true;
+                    break;
+                case AutostartMode.RegistryRun:
+                    RegistryRunRadioButton.IsChecked = true;
+                    break;
+                default:
+                    NoAutostartRadioButton.IsChecked = true;
+                    break;
+            }
+        }
+        catch
+        {
+            _autostartLoaded = true;
         }
     }
 
@@ -90,39 +110,39 @@ public partial class SettingsWindow : Window
         ChangePasswordButton.Content = isPasswordMode ? "Сменить пароль" : "Установить пароль";
     }
 
+    private void OnPasswordBoxPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            OnChangePasswordClick(sender, e);
+        }
+    }
+
     private void OnHotkeyBoxPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+
+        if (key is Key.Tab or Key.Escape or Key.Enter)
+        {
+            return;
+        }
+
         e.Handled = true;
         HideError();
 
-        Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key is Key.Back or Key.Delete)
+        {
+            ResetHotkeyToDefault(sender);
+            return;
+        }
+
         if (IsModifierKey(key))
         {
             return;
         }
 
-        ModifierKeys mods = Keyboard.Modifiers;
-        HotkeyModifiers hkMods = HotkeyModifiers.None;
-        if (mods.HasFlag(ModifierKeys.Alt))
-        {
-            hkMods |= HotkeyModifiers.Alt;
-        }
-
-        if (mods.HasFlag(ModifierKeys.Control))
-        {
-            hkMods |= HotkeyModifiers.Control;
-        }
-
-        if (mods.HasFlag(ModifierKeys.Shift))
-        {
-            hkMods |= HotkeyModifiers.Shift;
-        }
-
-        if (mods.HasFlag(ModifierKeys.Windows))
-        {
-            hkMods |= HotkeyModifiers.Win;
-        }
-
+        HotkeyModifiers hkMods = GetCurrentKeyboardModifiers();
         if (hkMods == HotkeyModifiers.None)
         {
             ShowError("Используйте хотя бы один модификатор (Alt, Ctrl, Shift или Win).");
@@ -137,6 +157,27 @@ public partial class SettingsWindow : Window
 
         string display = BuildDisplayName(hkMods, key.ToString());
         AssignBinding(sender, new HotkeyGesture(hkMods, vk, display, BindingInputKind.Keyboard, MouseBindingButton.None));
+    }
+
+    private void ResetHotkeyToDefault(object sender)
+    {
+        var defaults = new AppSettings();
+        if (ReferenceEquals(sender, SaveHotkeyTextBox))
+        {
+            AssignBinding(sender, defaults.SaveClipboardHotkey);
+        }
+        else if (ReferenceEquals(sender, PasteHotkeyTextBox))
+        {
+            AssignBinding(sender, defaults.PasteLatestHotkey);
+        }
+        else if (ReferenceEquals(sender, HistoryHotkeyTextBox))
+        {
+            AssignBinding(sender, defaults.OpenHistoryHotkey);
+        }
+        else if (ReferenceEquals(sender, QuickClipboardHotkeyTextBox))
+        {
+            AssignBinding(sender, defaults.QuickClipboardHotkey);
+        }
     }
 
     private void OnHotkeyBoxPreviewMouseDown(object sender, MouseButtonEventArgs e)
@@ -241,7 +282,7 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void OnSaveClick(object sender, RoutedEventArgs e)
+    private async void OnSaveClick(object sender, RoutedEventArgs e)
     {
         HideError();
 
@@ -266,40 +307,50 @@ public partial class SettingsWindow : Window
             QuickClipboardHotkey = _quickClipboardGesture
         };
 
-        IReadOnlyList<HotkeyRegistrationResult> hotkeyResults = _applySettingsFunc(updatedSettings);
-        var failedHotkeys = hotkeyResults
-            .Where(r => !r.Success)
-            .Select(r => r.ErrorMessage)
-            .Where(m => m is not null)
-            .ToList();
-
-        if (failedHotkeys.Count > 0)
-        {
-            ShowError("Конфликт горячих клавиш:\n• " + string.Join("\n• ", failedHotkeys));
-            return;
-        }
-
         AutostartMode selectedMode = TaskSchedulerRadioButton.IsChecked == true
             ? AutostartMode.TaskSchedulerFastStartup
             : RegistryRunRadioButton.IsChecked == true
                 ? AutostartMode.RegistryRun
                 : AutostartMode.None;
 
-        if (selectedMode != _initialAutostartMode)
+        SaveButton.IsEnabled = false;
+        CancelButton.IsEnabled = false;
+        SaveButton.Content = "Сохранение...";
+
+        try
         {
-            try
+            if (_autostartLoaded && selectedMode != _initialAutostartMode)
             {
-                _autostartService.SetMode(selectedMode);
+                await _autostartService.SetModeAsync(selectedMode);
+                _initialAutostartMode = selectedMode;
             }
-            catch (Exception ex)
+
+            IReadOnlyList<HotkeyRegistrationResult> hotkeyResults = _applySettingsFunc(updatedSettings);
+            var failedHotkeys = hotkeyResults
+                .Where(r => !r.Success)
+                .Select(r => r.ErrorMessage)
+                .Where(m => m is not null)
+                .ToList();
+
+            if (failedHotkeys.Count > 0)
             {
-                ShowError($"Настройки хранилища сохранены, но не удалось обновить автозапуск: {ex.Message}");
+                ShowError("Конфликт горячих клавиш:\n• " + string.Join("\n• ", failedHotkeys));
                 return;
             }
-        }
 
-        DialogResult = true;
-        Close();
+            DialogResult = true;
+            Close();
+        }
+        catch (Exception ex)
+        {
+            ShowError($"Не удалось сохранить настройки: {ex.Message}");
+        }
+        finally
+        {
+            SaveButton.IsEnabled = true;
+            CancelButton.IsEnabled = true;
+            SaveButton.Content = "Сохранить";
+        }
     }
 
     private async void OnChangePasswordClick(object sender, RoutedEventArgs e)
@@ -416,23 +467,6 @@ public partial class SettingsWindow : Window
 
         parts.Add(keyName);
         return string.Join("+", parts);
-    }
-
-    private static string FormatBytes(long bytes)
-    {
-        if (bytes < 1024)
-        {
-            return $"{bytes} Б";
-        }
-
-        double kb = bytes / 1024.0;
-        if (kb < 1024)
-        {
-            return $"{kb:F1} КБ";
-        }
-
-        double mb = kb / 1024.0;
-        return $"{mb:F2} МБ";
     }
 
     private void ShowError(string message)

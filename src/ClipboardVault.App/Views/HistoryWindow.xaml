@@ -190,7 +190,7 @@
 
                             <TextBlock x:Name="EmptyListTextBlock"
                                        Grid.Row="1"
-                                       Text="История пуста.&#x0a;Выделите текст или файлы и нажмите Alt+C."
+                                       Text="История пуста."
                                        Foreground="{DynamicResource ThemeTextMutedBrush}"
                                        FontSize="12.5"
                                        TextAlignment="Center"
@@ -254,24 +254,37 @@
                                     BorderBrush="{DynamicResource ThemeInnerPanelBorderBrush}"
                                     BorderThickness="1"
                                     CornerRadius="8"
-                                    Padding="12">
-                                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                    <TextBox x:Name="PreviewTextBox"
-                                             IsReadOnly="True"
-                                             AcceptsReturn="True"
-                                             TextWrapping="Wrap"
-                                             BorderThickness="0"
-                                             Background="Transparent"
-                                             CaretBrush="{DynamicResource ThemeTextPrimaryBrush}"
-                                             Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                                             FontFamily="Consolas, Segoe UI"
-                                             FontSize="13"
-                                             Text="Выберите запись слева для просмотра содержимого." />
-                                </ScrollViewer>
+                                    Padding="10">
+                                <TextBox x:Name="PreviewTextBox"
+                                         IsReadOnly="True"
+                                         AcceptsReturn="True"
+                                         TextWrapping="Wrap"
+                                         VerticalScrollBarVisibility="Auto"
+                                         HorizontalScrollBarVisibility="Disabled"
+                                         BorderThickness="0"
+                                         Background="Transparent"
+                                         CaretBrush="{DynamicResource ThemeTextPrimaryBrush}"
+                                         Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                         FontFamily="Consolas, Segoe UI"
+                                         FontSize="13"
+                                         Text="Выберите запись слева для просмотра содержимого." />
                             </Border>
 
                             <Grid Grid.Row="2" Margin="0,12,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <TextBlock x:Name="InlineStatusTextBlock"
+                                           Grid.Column="0"
+                                           Foreground="#34D399"
+                                           FontSize="12.5"
+                                           VerticalAlignment="Center"
+                                           Visibility="Collapsed" />
+
                                 <StackPanel x:Name="EditActionsPanel"
+                                            Grid.Column="0"
                                             Orientation="Horizontal"
                                             HorizontalAlignment="Left"
                                             Visibility="Collapsed">
@@ -284,7 +297,10 @@
                                             Click="OnCancelEditClick" />
                                 </StackPanel>
 
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <StackPanel x:Name="NormalActionsPanel"
+                                            Grid.Column="1"
+                                            Orientation="Horizontal"
+                                            HorizontalAlignment="Right">
                                     <Button x:Name="CopySelectedButton"
                                             Style="{StaticResource SecondaryButtonStyle}"
                                             Content="Копировать в буфер"

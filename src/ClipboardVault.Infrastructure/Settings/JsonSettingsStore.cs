@@ -1,6 +1,8 @@
 using System.IO;
 using System.Text.Json;
 using ClipboardVault.Core.Settings;
+using ClipboardVault.Infrastructure.IO;
+using ClipboardVault.Infrastructure.Services;
 using ClipboardVault.Infrastructure.Vault;
 
 namespace ClipboardVault.Infrastructure.Settings;
@@ -40,8 +42,9 @@ public sealed class JsonSettingsStore : ISettingsStore
 
             return loaded;
         }
-        catch
+        catch (Exception ex)
         {
+            SafeDiagnosticLogger.LogError("settings-load", ex);
             return new AppSettings();
         }
     }
@@ -49,16 +52,7 @@ public sealed class JsonSettingsStore : ISettingsStore
     public void Save(AppSettings settings)
     {
         Directory.CreateDirectory(VaultStoragePaths.AppDataRoot);
-
-        string tempPath = SettingsFilePath + ".tmp";
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(settings, JsonOptions);
-
-        using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            fs.Write(bytes, 0, bytes.Length);
-            fs.Flush(flushToDisk: true);
-        }
-
-        File.Move(tempPath, SettingsFilePath, overwrite: true);
+        AtomicFileHelper.WriteAllBytesAtomically(SettingsFilePath, bytes);
     }
 }

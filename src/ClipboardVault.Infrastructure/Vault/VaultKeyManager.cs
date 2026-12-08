@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ClipboardVault.Core.Vault;
+using ClipboardVault.Infrastructure.IO;
+using ClipboardVault.Infrastructure.Services;
 using Konscious.Security.Cryptography;
 
 namespace ClipboardVault.Infrastructure.Vault;
@@ -18,31 +20,45 @@ public sealed class VaultKeyManager : IVaultKeyManager
     private const int TagSizeBytes = 16;
     private const int CurrentEnvelopeVersion = 1;
 
+    private const int MinKdfMemoryKb = 8192;
+    private const int MaxKdfMemoryKb = 1048576;
+    private const int MinKdfIterations = 1;
+    private const int MaxKdfIterations = 32;
+    private const int MinKdfParallelism = 1;
+    private const int MaxKdfParallelism = 64;
+
     private static readonly byte[] DpapiEntropy = Encoding.UTF8.GetBytes("ClipboardVault.DPAPI.v1");
     private static readonly byte[] KeyWrapAad = Encoding.UTF8.GetBytes("ClipboardVault.KeyEnvelope.v1");
-    private static readonly byte[] ManifestAad = Encoding.UTF8.GetBytes("ClipboardVault.Manifest.v1");
-    private static readonly byte[] ManifestHkdfInfo = Encoding.UTF8.GetBytes("ClipboardVault.ManifestKey.v1");
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true
     };
 
+    private readonly IVaultCrypto _crypto;
+    private readonly object _keyLock = new();
     private byte[]? _vaultKey;
     private bool _disposed;
 
+    public VaultKeyManager(IVaultCrypto? crypto = null)
+    {
+        _crypto = crypto ?? new AeadVaultCrypto();
+    }
+
     public bool IsVaultInitialized => File.Exists(VaultStoragePaths.KeyEnvelopePath);
 
-    public bool IsUnlocked => _vaultKey is not null;
-
-    public VaultProtectionMode? ProtectionMode
+    public bool IsUnlocked
     {
         get
         {
-            KeyEnvelope? envelope = TryReadEnvelope();
-            return envelope?.ProtectionMode;
+            lock (_keyLock)
+            {
+                return _vaultKey is not null;
+            }
         }
     }
+
+    public VaultProtectionMode? ProtectionMode => TryReadEnvelope(out _)?.ProtectionMode;
 
     public void InitializeWithDpapi()
     {
@@ -61,8 +77,18 @@ public sealed class VaultKeyManager : IVaultKeyManager
                 WrappedKeyBase64 = Convert.ToBase64String(protectedKey)
             };
 
-            WriteEnvelopeAtomically(envelope);
-            WriteEmptyManifestAtomically(newKey);
+            byte[] envelopeBytes = JsonSerializer.SerializeToUtf8Bytes(envelope, JsonOptions);
+            AtomicFileHelper.WriteAllBytesAtomically(VaultStoragePaths.KeyEnvelopePath, envelopeBytes);
+            try
+            {
+                WriteEmptyManifestAtomically(newKey);
+            }
+            catch
+            {
+                AtomicFileHelper.TryDeleteFile(VaultStoragePaths.KeyEnvelopePath);
+                throw;
+            }
+
             SetActiveVaultKey(newKey);
         }
         catch
@@ -114,8 +140,18 @@ public sealed class VaultKeyManager : IVaultKeyManager
                 WrappedKeyBase64 = Convert.ToBase64String(ciphertext)
             };
 
-            WriteEnvelopeAtomically(envelope);
-            WriteEmptyManifestAtomically(newKey);
+            byte[] envelopeBytes = JsonSerializer.SerializeToUtf8Bytes(envelope, JsonOptions);
+            AtomicFileHelper.WriteAllBytesAtomically(VaultStoragePaths.KeyEnvelopePath, envelopeBytes);
+            try
+            {
+                WriteEmptyManifestAtomically(newKey);
+            }
+            catch
+            {
+                AtomicFileHelper.TryDeleteFile(VaultStoragePaths.KeyEnvelopePath);
+                throw;
+            }
+
             SetActiveVaultKey(newKey);
         }
         catch
@@ -141,7 +177,12 @@ public sealed class VaultKeyManager : IVaultKeyManager
             return new VaultUnlockResult(VaultUnlockStatus.NotInitialized, "Хранилище ещё не создано.");
         }
 
-        KeyEnvelope? envelope = TryReadEnvelope();
+        KeyEnvelope? envelope = TryReadEnvelope(out bool isIoError);
+        if (isIoError)
+        {
+            return new VaultUnlockResult(VaultUnlockStatus.CorruptedVault, "Файл конфигурации хранилища временно недоступен для чтения.");
+        }
+
         if (envelope is null || envelope.Version != CurrentEnvelopeVersion ||
             envelope.ProtectionMode != VaultProtectionMode.DpapiCurrentUser)
         {
@@ -161,14 +202,16 @@ public sealed class VaultKeyManager : IVaultKeyManager
             SetActiveVaultKey(unwrappedKey);
             return new VaultUnlockResult(VaultUnlockStatus.Success);
         }
-        catch (CryptographicException)
+        catch (CryptographicException ex)
         {
+            SafeDiagnosticLogger.LogError("dpapi-unprotect", ex);
             return new VaultUnlockResult(
                 VaultUnlockStatus.CorruptedVault,
                 "Не удалось расшифровать ключ через Windows DPAPI. Возможно, хранилище перенесено из другой учётной записи или повреждено.");
         }
-        catch (FormatException)
+        catch (FormatException ex)
         {
+            SafeDiagnosticLogger.LogError("dpapi-format", ex);
             return new VaultUnlockResult(VaultUnlockStatus.CorruptedVault, "Повреждён формат ключа хранилища.");
         }
     }
@@ -187,11 +230,17 @@ public sealed class VaultKeyManager : IVaultKeyManager
             return new VaultUnlockResult(VaultUnlockStatus.InvalidPassword, "Введите пароль.");
         }
 
-        KeyEnvelope? envelope = TryReadEnvelope();
+        KeyEnvelope? envelope = TryReadEnvelope(out bool isIoError);
+        if (isIoError)
+        {
+            return new VaultUnlockResult(VaultUnlockStatus.CorruptedVault, "Файл конфигурации хранилища временно недоступен для чтения.");
+        }
+
         if (envelope is null ||
             envelope.Version != CurrentEnvelopeVersion ||
             envelope.ProtectionMode != VaultProtectionMode.Password ||
             envelope.Kdf is null ||
+            !IsValidKdfParams(envelope.Kdf) ||
             string.IsNullOrEmpty(envelope.SaltBase64) ||
             string.IsNullOrEmpty(envelope.NonceBase64) ||
             string.IsNullOrEmpty(envelope.TagBase64))
@@ -209,17 +258,16 @@ public sealed class VaultKeyManager : IVaultKeyManager
             byte[] tag = Convert.FromBase64String(envelope.TagBase64);
             byte[] ciphertext = Convert.FromBase64String(envelope.WrappedKeyBase64);
 
+            if (salt.Length < 8 || nonce.Length != NonceSizeBytes || tag.Length != TagSizeBytes || ciphertext.Length != VaultKeySizeBytes)
+            {
+                return new VaultUnlockResult(VaultUnlockStatus.CorruptedVault, "Повреждены параметры шифрования ключа хранилища.");
+            }
+
             wrappingKey = DeriveWrappingKey(password, salt, envelope.Kdf);
             unwrappedKey = new byte[ciphertext.Length];
 
             using var aesGcm = new AesGcm(wrappingKey, TagSizeBytes);
             aesGcm.Decrypt(nonce, ciphertext, tag, unwrappedKey, KeyWrapAad);
-
-            if (unwrappedKey.Length != VaultKeySizeBytes)
-            {
-                CryptographicOperations.ZeroMemory(unwrappedKey);
-                return new VaultUnlockResult(VaultUnlockStatus.CorruptedVault, "Некорректный размер ключа хранилища.");
-            }
 
             SetActiveVaultKey(unwrappedKey);
             return new VaultUnlockResult(VaultUnlockStatus.Success);
@@ -233,17 +281,14 @@ public sealed class VaultKeyManager : IVaultKeyManager
 
             return new VaultUnlockResult(VaultUnlockStatus.InvalidPassword, "Неверный пароль. Попробуйте ещё раз.");
         }
-        catch (FormatException)
-        {
-            return new VaultUnlockResult(VaultUnlockStatus.CorruptedVault, "Повреждён формат файла ключа.");
-        }
-        catch (CryptographicException)
+        catch (Exception ex) when (ex is FormatException or ArgumentException or CryptographicException)
         {
             if (unwrappedKey is not null)
             {
                 CryptographicOperations.ZeroMemory(unwrappedKey);
             }
 
+            SafeDiagnosticLogger.LogError("password-unlock", ex);
             return new VaultUnlockResult(VaultUnlockStatus.CorruptedVault, "Ошибка проверки целостности ключа хранилища.");
         }
         finally
@@ -328,7 +373,8 @@ public sealed class VaultKeyManager : IVaultKeyManager
                 WrappedKeyBase64 = Convert.ToBase64String(ciphertext)
             };
 
-            WriteEnvelopeAtomically(envelope);
+            byte[] envelopeBytes = JsonSerializer.SerializeToUtf8Bytes(envelope, JsonOptions);
+            AtomicFileHelper.WriteAllBytesAtomically(VaultStoragePaths.KeyEnvelopePath, envelopeBytes);
             return new VaultUnlockResult(VaultUnlockStatus.Success);
         }
         finally
@@ -343,10 +389,13 @@ public sealed class VaultKeyManager : IVaultKeyManager
 
     public void Lock()
     {
-        if (_vaultKey is not null)
+        lock (_keyLock)
         {
-            CryptographicOperations.ZeroMemory(_vaultKey);
-            _vaultKey = null;
+            if (_vaultKey is not null)
+            {
+                CryptographicOperations.ZeroMemory(_vaultKey);
+                _vaultKey = null;
+            }
         }
     }
 
@@ -366,20 +415,37 @@ public sealed class VaultKeyManager : IVaultKeyManager
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        if (_vaultKey is null)
+        lock (_keyLock)
         {
-            throw new InvalidOperationException("Хранилище заблокировано.");
-        }
+            if (_vaultKey is null)
+            {
+                throw new InvalidOperationException("Хранилище заблокировано.");
+            }
 
-        byte[] copy = new byte[_vaultKey.Length];
-        Buffer.BlockCopy(_vaultKey, 0, copy, 0, _vaultKey.Length);
-        return copy;
+            byte[] copy = new byte[_vaultKey.Length];
+            Buffer.BlockCopy(_vaultKey, 0, copy, 0, _vaultKey.Length);
+            return copy;
+        }
     }
 
     private void SetActiveVaultKey(byte[] key)
     {
-        Lock();
-        _vaultKey = key;
+        lock (_keyLock)
+        {
+            if (_vaultKey is not null)
+            {
+                CryptographicOperations.ZeroMemory(_vaultKey);
+            }
+
+            _vaultKey = key;
+        }
+    }
+
+    private static bool IsValidKdfParams(Argon2Params kdf)
+    {
+        return kdf.MemorySizeKb is >= MinKdfMemoryKb and <= MaxKdfMemoryKb &&
+               kdf.Iterations is >= MinKdfIterations and <= MaxKdfIterations &&
+               kdf.DegreeOfParallelism is >= MinKdfParallelism and <= MaxKdfParallelism;
     }
 
     private static byte[] DeriveWrappingKey(string password, byte[] salt, Argon2Params kdfParams)
@@ -403,8 +469,9 @@ public sealed class VaultKeyManager : IVaultKeyManager
         }
     }
 
-    private static KeyEnvelope? TryReadEnvelope()
+    private static KeyEnvelope? TryReadEnvelope(out bool isIoError)
     {
+        isIoError = false;
         if (!File.Exists(VaultStoragePaths.KeyEnvelopePath))
         {
             return null;
@@ -415,59 +482,36 @@ public sealed class VaultKeyManager : IVaultKeyManager
             byte[] jsonBytes = File.ReadAllBytes(VaultStoragePaths.KeyEnvelopePath);
             return JsonSerializer.Deserialize<KeyEnvelope>(jsonBytes, JsonOptions);
         }
-        catch
+        catch (IOException ex)
         {
+            isIoError = true;
+            SafeDiagnosticLogger.LogError("read-key-envelope-io", ex);
+            return null;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            isIoError = true;
+            SafeDiagnosticLogger.LogError("read-key-envelope-access", ex);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            SafeDiagnosticLogger.LogError("read-key-envelope-parse", ex);
             return null;
         }
     }
 
-    private static void WriteEnvelopeAtomically(KeyEnvelope envelope)
+    private void WriteEmptyManifestAtomically(byte[] vaultKey)
     {
-        string tempPath = VaultStoragePaths.KeyEnvelopePath + ".tmp";
-        byte[] jsonBytes = JsonSerializer.SerializeToUtf8Bytes(envelope, JsonOptions);
-
-        using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            fs.Write(jsonBytes, 0, jsonBytes.Length);
-            fs.Flush(flushToDisk: true);
-        }
-
-        File.Move(tempPath, VaultStoragePaths.KeyEnvelopePath, overwrite: true);
-    }
-
-    private static void WriteEmptyManifestAtomically(byte[] vaultKey)
-    {
-        byte[] manifestKey = HKDF.DeriveKey(
-            HashAlgorithmName.SHA256,
-            vaultKey,
-            VaultKeySizeBytes,
-            info: ManifestHkdfInfo);
-
+        byte[] plaintext = Encoding.UTF8.GetBytes("{\"version\":1,\"entries\":[]}");
         try
         {
-            byte[] plaintext = Encoding.UTF8.GetBytes("{\"version\":1,\"entries\":[]}");
-            byte[] nonce = RandomNumberGenerator.GetBytes(NonceSizeBytes);
-            byte[] ciphertext = new byte[plaintext.Length];
-            byte[] tag = new byte[TagSizeBytes];
-
-            using var aesGcm = new AesGcm(manifestKey, TagSizeBytes);
-            aesGcm.Encrypt(nonce, plaintext, ciphertext, tag, ManifestAad);
-
-            string tempPath = VaultStoragePaths.ManifestPath + ".tmp";
-            using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                fs.WriteByte(1); // Версия формата манифеста
-                fs.Write(nonce, 0, nonce.Length);
-                fs.Write(tag, 0, tag.Length);
-                fs.Write(ciphertext, 0, ciphertext.Length);
-                fs.Flush(flushToDisk: true);
-            }
-
-            File.Move(tempPath, VaultStoragePaths.ManifestPath, overwrite: true);
+            byte[] encrypted = _crypto.EncryptManifest(vaultKey, plaintext);
+            AtomicFileHelper.WriteAllBytesAtomically(VaultStoragePaths.ManifestPath, encrypted);
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(manifestKey);
+            CryptographicOperations.ZeroMemory(plaintext);
         }
     }
 

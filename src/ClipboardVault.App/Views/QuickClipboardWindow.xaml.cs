@@ -2,16 +2,15 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using System.Windows.Media;
+using ClipboardVault.App.Models;
 using ClipboardVault.Core.History;
 
 namespace ClipboardVault.App.Views;
 
 public partial class QuickClipboardWindow : Window
 {
-    private readonly List<QuickItemViewModel> _items = new();
+    private readonly List<EntryListItem> _items = new();
     private Func<ClipboardEntry, IntPtr, Task>? _pasteEntryAction;
     private IntPtr _targetWindowHandle;
     private bool _isSyncingScroll;
@@ -38,7 +37,7 @@ public partial class QuickClipboardWindow : Window
 
         foreach (ClipboardEntry entry in entries)
         {
-            _items.Add(new QuickItemViewModel(entry));
+            _items.Add(new EntryListItem(entry));
         }
 
         ItemsList.ItemsSource = null;
@@ -56,6 +55,9 @@ public partial class QuickClipboardWindow : Window
         {
             Show();
         }
+
+        UpdateLayout();
+        PositionNearCursor();
 
         Activate();
         Focus();
@@ -76,25 +78,18 @@ public partial class QuickClipboardWindow : Window
             return;
         }
 
-        double scaleX = 1.0;
-        double scaleY = 1.0;
-        PresentationSource? source = PresentationSource.FromVisual(this);
-        if (source?.CompositionTarget is not null)
-        {
-            Matrix m = source.CompositionTarget.TransformFromDevice;
-            scaleX = m.M11;
-            scaleY = m.M22;
-        }
+        double scale = GetMonitorScale(monitor);
+        double invScale = 1.0 / scale;
 
-        double cursorX = cursor.X * scaleX;
-        double cursorY = cursor.Y * scaleY;
-        double workLeft = monitorInfo.rcWork.Left * scaleX;
-        double workTop = monitorInfo.rcWork.Top * scaleY;
-        double workRight = monitorInfo.rcWork.Right * scaleX;
-        double workBottom = monitorInfo.rcWork.Bottom * scaleY;
+        double cursorX = cursor.X * invScale;
+        double cursorY = cursor.Y * invScale;
+        double workLeft = monitorInfo.rcWork.Left * invScale;
+        double workTop = monitorInfo.rcWork.Top * invScale;
+        double workRight = monitorInfo.rcWork.Right * invScale;
+        double workBottom = monitorInfo.rcWork.Bottom * invScale;
 
-        double width = ActualWidth > 0 ? ActualWidth : Width;
-        double height = ActualHeight > 0 ? ActualHeight : 200;
+        double width = ActualWidth > 0 ? ActualWidth : 324;
+        double height = ActualHeight > 0 ? ActualHeight : 210;
 
         double targetX = cursorX + 12;
         double targetY = cursorY + 12;
@@ -111,6 +106,24 @@ public partial class QuickClipboardWindow : Window
 
         Left = Math.Max(workLeft, targetX);
         Top = Math.Max(workTop, targetY);
+    }
+
+    private static double GetMonitorScale(IntPtr hMonitor)
+    {
+        try
+        {
+            int hr = NativeMethods.GetDpiForMonitor(hMonitor, 0 /* MDT_EFFECTIVE_DPI */, out uint dpiX, out _);
+            if (hr == 0 && dpiX >= 96)
+            {
+                return dpiX / 96.0;
+            }
+        }
+        catch
+        {
+            // Fallback для систем без shcore.dll.
+        }
+
+        return 1.0;
     }
 
     private void OnPanelScrollChanged(object sender, ScrollChangedEventArgs e)
@@ -167,7 +180,7 @@ public partial class QuickClipboardWindow : Window
 
     private async void OnItemClick(object sender, MouseButtonEventArgs e)
     {
-        if (sender is Border { DataContext: QuickItemViewModel vm })
+        if (sender is Border { DataContext: EntryListItem vm })
         {
             await PasteItemAsync(vm.Entry);
         }
@@ -199,7 +212,30 @@ public partial class QuickClipboardWindow : Window
             e.Handled = true;
             await PasteItemAsync(_items[_selectedIndex].Entry);
         }
+        else
+        {
+            int numberIndex = GetNumberKeyIndex(e.Key);
+            if (numberIndex >= 0 && numberIndex < _items.Count)
+            {
+                e.Handled = true;
+                await PasteItemAsync(_items[numberIndex].Entry);
+            }
+        }
     }
+
+    private static int GetNumberKeyIndex(Key key) => key switch
+    {
+        Key.D1 or Key.NumPad1 => 0,
+        Key.D2 or Key.NumPad2 => 1,
+        Key.D3 or Key.NumPad3 => 2,
+        Key.D4 or Key.NumPad4 => 3,
+        Key.D5 or Key.NumPad5 => 4,
+        Key.D6 or Key.NumPad6 => 5,
+        Key.D7 or Key.NumPad7 => 6,
+        Key.D8 or Key.NumPad8 => 7,
+        Key.D9 or Key.NumPad9 => 8,
+        _ => -1
+    };
 
     private void UpdateSelectionStates()
     {
@@ -260,54 +296,6 @@ public partial class QuickClipboardWindow : Window
         }
     }
 
-    private sealed class QuickItemViewModel : INotifyPropertyChanged
-    {
-        private static readonly Brush TextBadgeBrush = new SolidColorBrush(Color.FromRgb(37, 99, 235));
-        private static readonly Brush FileBadgeBrush = new SolidColorBrush(Color.FromRgb(13, 148, 136));
-        private bool _isSelected;
-
-        public ClipboardEntry Entry { get; }
-        public string TypeLabel { get; }
-        public Brush TypeBadgeBrush { get; }
-        public Visibility PinBadgeVisibility { get; }
-        public string TimeDisplay { get; }
-        public string PreviewText { get; }
-
-        public bool IsSelected
-        {
-            get => _isSelected;
-            set
-            {
-                if (_isSelected != value)
-                {
-                    _isSelected = value;
-                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
-                }
-            }
-        }
-
-        public event PropertyChangedEventHandler? PropertyChanged;
-
-        public QuickItemViewModel(ClipboardEntry entry)
-        {
-            Entry = entry;
-            if (entry.Type == ClipboardEntryType.FileGroup)
-            {
-                TypeLabel = entry.Files.Count == 1 ? "Файл" : $"Файлы ({entry.Files.Count})";
-                TypeBadgeBrush = FileBadgeBrush;
-            }
-            else
-            {
-                TypeLabel = "Текст";
-                TypeBadgeBrush = TextBadgeBrush;
-            }
-
-            PinBadgeVisibility = entry.IsPinned ? Visibility.Visible : Visibility.Collapsed;
-            TimeDisplay = entry.CreatedAtUtc.ToLocalTime().ToString("HH:mm");
-            PreviewText = string.IsNullOrEmpty(entry.PreviewText) ? "(пустая строка)" : entry.PreviewText;
-        }
-    }
-
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT
     {
@@ -345,5 +333,8 @@ public partial class QuickClipboardWindow : Window
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
+        [DllImport("shcore.dll")]
+        public static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
     }
 }

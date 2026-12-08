@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using ClipboardVault.Core.Services;
 using ClipboardVault.Core.Settings;
 using ClipboardVault.Core.Vault;
 
@@ -8,185 +9,259 @@ namespace ClipboardVault.Core.History;
 public sealed record SaveEntryResult(ClipboardEntry Entry, bool MovedExistingToTop);
 
 /// <summary>
-/// Бизнес-логика истории буфера обмена (создание, загрузка, дедупликация, квоты и чтение записей).
+/// Бизнес-логика истории буфера обмена (создание, загрузка, дедупликация, квоты, потокобезопасность).
 /// </summary>
-public sealed class HistoryService
+public sealed class HistoryService : IDisposable
 {
     private const int MaxPreviewLength = 140;
     private static readonly byte[] ContentHashHkdfInfo = Encoding.UTF8.GetBytes("ClipboardVault.ContentHashKey.v1");
 
     private readonly IVaultKeyManager _keyManager;
     private readonly IVaultRepository _repository;
+    private readonly IDiagnosticLogger? _logger;
+    private readonly SemaphoreSlim _syncLock = new(1, 1);
+
     private VaultManifest _manifest = new();
     private bool _isLoaded;
+    private long _sessionEpoch;
     private long _maxStorageBytes = AppSettings.DefaultMaxStorageBytes;
 
-    public HistoryService(IVaultKeyManager keyManager, IVaultRepository repository)
+    public HistoryService(
+        IVaultKeyManager keyManager,
+        IVaultRepository repository,
+        IDiagnosticLogger? logger = null)
     {
         _keyManager = keyManager;
         _repository = repository;
+        _logger = logger;
     }
 
     public void SetStorageLimitBytes(long limitBytes)
     {
-        _maxStorageBytes = Math.Max(AppSettings.MinMaxStorageBytes, limitBytes);
+        _syncLock.Wait();
+        try
+        {
+            _maxStorageBytes = Math.Max(AppSettings.MinMaxStorageBytes, limitBytes);
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
     }
 
     public StorageUsageInfo GetStorageUsage()
     {
-        long used = _manifest.Entries.Sum(e => e.PayloadSizeBytes);
-        long pinned = _manifest.Entries.Where(e => e.IsPinned).Sum(e => e.PayloadSizeBytes);
-        return new StorageUsageInfo(used, pinned, _maxStorageBytes);
-    }
-
-    public IReadOnlyList<ClipboardEntry> Entries =>
-        _manifest.Entries
-            .OrderByDescending(e => e.CreatedAtUtc)
-            .ToList();
-
-    public IReadOnlyList<ClipboardEntry> Search(string? query)
-    {
-        EnsureLoaded();
-
-        if (string.IsNullOrWhiteSpace(query))
-        {
-            return Entries;
-        }
-
-        string term = query.Trim();
-        byte[] vaultKey = _keyManager.GetVaultKeyCopy();
+        _syncLock.Wait();
         try
         {
-            var results = new List<ClipboardEntry>();
-            foreach (ClipboardEntry entry in _manifest.Entries.OrderByDescending(e => e.CreatedAtUtc))
-            {
-                if (entry.Type == ClipboardEntryType.FileGroup)
-                {
-                    if (entry.Files.Any(f => f.FileName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
-                        entry.PreviewText.Contains(term, StringComparison.OrdinalIgnoreCase))
-                    {
-                        results.Add(entry);
-                    }
-
-                    continue;
-                }
-
-                if (entry.PreviewText.Contains(term, StringComparison.OrdinalIgnoreCase))
-                {
-                    results.Add(entry);
-                    continue;
-                }
-
-                try
-                {
-                    string fullText = _repository.LoadTextContent(vaultKey, entry);
-                    if (fullText.Contains(term, StringComparison.OrdinalIgnoreCase))
-                    {
-                        results.Add(entry);
-                    }
-                }
-                catch
-                {
-                    // Повреждённая или недоступная запись не должна ломать поиск.
-                }
-            }
-
-            return results;
+            long used = _manifest.Entries.Sum(e => e.PayloadSizeBytes);
+            long pinned = _manifest.Entries.Where(e => e.IsPinned).Sum(e => e.PayloadSizeBytes);
+            return new StorageUsageInfo(used, pinned, _maxStorageBytes);
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(vaultKey);
+            _syncLock.Release();
         }
+    }
+
+    public IReadOnlyList<ClipboardEntry> Entries
+    {
+        get
+        {
+            _syncLock.Wait();
+            try
+            {
+                return _manifest.Entries
+                    .OrderByDescending(e => e.CreatedAtUtc)
+                    .ToList();
+            }
+            finally
+            {
+                _syncLock.Release();
+            }
+        }
+    }
+
+    public async Task<IReadOnlyList<ClipboardEntry>> SearchAsync(
+        string? query,
+        CancellationToken cancellationToken = default)
+    {
+        List<ClipboardEntry> snapshot;
+        byte[] vaultKey;
+
+        await _syncLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EnsureLoadedCore();
+            if (string.IsNullOrWhiteSpace(query))
+            {
+                return _manifest.Entries
+                    .OrderByDescending(e => e.CreatedAtUtc)
+                    .ToList();
+            }
+
+            snapshot = _manifest.Entries
+                .OrderByDescending(e => e.CreatedAtUtc)
+                .ToList();
+            vaultKey = _keyManager.GetVaultKeyCopy();
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
+
+        string term = query.Trim();
+        return await Task.Run(() =>
+        {
+            try
+            {
+                var results = new List<ClipboardEntry>();
+                foreach (ClipboardEntry entry in snapshot)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    if (entry.Type == ClipboardEntryType.FileGroup)
+                    {
+                        if (entry.Files.Any(f => f.FileName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                            entry.PreviewText.Contains(term, StringComparison.OrdinalIgnoreCase))
+                        {
+                            results.Add(entry);
+                        }
+
+                        continue;
+                    }
+
+                    if (entry.PreviewText.Contains(term, StringComparison.OrdinalIgnoreCase))
+                    {
+                        results.Add(entry);
+                        continue;
+                    }
+
+                    try
+                    {
+                        string fullText = _repository.LoadTextContent(vaultKey, entry);
+                        if (fullText.Contains(term, StringComparison.OrdinalIgnoreCase))
+                        {
+                            results.Add(entry);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger?.LogError("history-search-decrypt", ex);
+                    }
+                }
+
+                return (IReadOnlyList<ClipboardEntry>)results;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(vaultKey);
+            }
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     public void Load()
     {
-        byte[] vaultKey = _keyManager.GetVaultKeyCopy();
+        _syncLock.Wait();
         try
         {
-            _repository.CleanupOrphanTempFiles();
-            _manifest = _repository.LoadManifest(vaultKey);
-            _repository.CleanupUnreferencedObjects(_manifest);
-            _isLoaded = true;
+            LoadCore();
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(vaultKey);
+            _syncLock.Release();
         }
     }
 
     public void ClearInMemory()
     {
-        _manifest = new VaultManifest();
-        _isLoaded = false;
+        _syncLock.Wait();
+        try
+        {
+            _sessionEpoch++;
+            _manifest = new VaultManifest();
+            _isLoaded = false;
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
     }
 
     public SaveEntryResult SaveText(string text)
     {
-        EnsureLoaded();
-
-        byte[] vaultKey = _keyManager.GetVaultKeyCopy();
+        _syncLock.Wait();
         try
         {
-            string contentHash = ComputeTextContentHash(vaultKey, text);
-            ClipboardEntry? existing = _manifest.Entries.FirstOrDefault(e =>
-                e.Type == ClipboardEntryType.Text &&
-                !string.IsNullOrEmpty(e.ContentHash) &&
-                string.Equals(e.ContentHash, contentHash, StringComparison.Ordinal));
+            EnsureLoadedCore();
 
-            if (existing is not null)
+            byte[] vaultKey = _keyManager.GetVaultKeyCopy();
+            try
             {
-                EnsurePinnedNotOverLimit();
-                DateTimeOffset previousTimestamp = existing.CreatedAtUtc;
-                existing.CreatedAtUtc = DateTimeOffset.UtcNow;
+                string contentHash = ComputeTextContentHash(vaultKey, text);
+                ClipboardEntry? existing = _manifest.Entries.FirstOrDefault(e =>
+                    e.Type == ClipboardEntryType.Text &&
+                    !string.IsNullOrEmpty(e.ContentHash) &&
+                    string.Equals(e.ContentHash, contentHash, StringComparison.Ordinal));
 
-                try
+                if (existing is not null)
                 {
-                    _repository.SaveManifest(vaultKey, _manifest);
-                }
-                catch
-                {
-                    existing.CreatedAtUtc = previousTimestamp;
-                    throw;
+                    EnsurePinnedNotOverLimit();
+                    DateTimeOffset previousTimestamp = existing.CreatedAtUtc;
+                    existing.CreatedAtUtc = DateTimeOffset.UtcNow;
+
+                    try
+                    {
+                        _repository.SaveManifest(vaultKey, _manifest);
+                    }
+                    catch
+                    {
+                        existing.CreatedAtUtc = previousTimestamp;
+                        throw;
+                    }
+
+                    return new SaveEntryResult(existing, MovedExistingToTop: true);
                 }
 
-                return new SaveEntryResult(existing, MovedExistingToTop: true);
+                long utf8Size = Encoding.UTF8.GetByteCount(text);
+                IReadOnlyList<ClipboardEntry> evicted = PlanEvictionOrThrow(utf8Size);
+
+                Guid id = Guid.NewGuid();
+                var entry = new ClipboardEntry
+                {
+                    Id = id,
+                    Type = ClipboardEntryType.Text,
+                    CreatedAtUtc = DateTimeOffset.UtcNow,
+                    PayloadSizeBytes = utf8Size,
+                    IsPinned = false,
+                    PreviewText = BuildPreview(text),
+                    ObjectFileName = $"{id:N}.enc",
+                    ContentHash = contentHash
+                };
+
+                var evictedIds = evicted.Select(e => e.Id).ToHashSet();
+                var updatedEntries = _manifest.Entries.Where(e => !evictedIds.Contains(e.Id)).ToList();
+                updatedEntries.Add(entry);
+
+                var updatedManifest = new VaultManifest
+                {
+                    Version = _manifest.Version,
+                    Entries = updatedEntries
+                };
+
+                _repository.SaveTextEntry(vaultKey, updatedManifest, entry, text);
+                _manifest = updatedManifest;
+                DeleteEvictedObjectFiles(evicted);
+                return new SaveEntryResult(entry, MovedExistingToTop: false);
             }
-
-            long utf8Size = Encoding.UTF8.GetByteCount(text);
-            IReadOnlyList<ClipboardEntry> evicted = PlanEvictionOrThrow(utf8Size);
-
-            Guid id = Guid.NewGuid();
-            var entry = new ClipboardEntry
+            finally
             {
-                Id = id,
-                Type = ClipboardEntryType.Text,
-                CreatedAtUtc = DateTimeOffset.UtcNow,
-                PayloadSizeBytes = utf8Size,
-                IsPinned = false,
-                PreviewText = BuildPreview(text),
-                ObjectFileName = $"{id:N}.enc",
-                ContentHash = contentHash
-            };
-
-            var evictedIds = evicted.Select(e => e.Id).ToHashSet();
-            var updatedEntries = _manifest.Entries.Where(e => !evictedIds.Contains(e.Id)).ToList();
-            updatedEntries.Add(entry);
-
-            var updatedManifest = new VaultManifest
-            {
-                Version = _manifest.Version,
-                Entries = updatedEntries
-            };
-
-            _repository.SaveTextEntry(vaultKey, updatedManifest, entry, text);
-            _manifest = updatedManifest;
-            DeleteEvictedObjectFiles(evicted);
-            return new SaveEntryResult(entry, MovedExistingToTop: false);
+                CryptographicOperations.ZeroMemory(vaultKey);
+            }
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(vaultKey);
+            _syncLock.Release();
         }
     }
 
@@ -194,71 +269,29 @@ public sealed class HistoryService
         IReadOnlyList<string> sourceFilePaths,
         CancellationToken cancellationToken = default)
     {
-        EnsureLoaded();
-        EnsurePinnedNotOverLimit();
+        long capturedEpoch;
+        byte[] stagingKey;
 
-        byte[] vaultKey = _keyManager.GetVaultKeyCopy();
-        IReadOnlyList<(StoredFileItem Item, string ContentHmac)>? staged = null;
-
+        await _syncLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            staged = await _repository.StageAndEncryptFilesAsync(vaultKey, sourceFilePaths, cancellationToken);
-            var items = staged.Select(s => s.Item).ToList();
-            string groupHash = ComputeFileGroupContentHash(vaultKey, staged);
+            EnsureLoadedCore();
+            EnsurePinnedNotOverLimit();
+            capturedEpoch = _sessionEpoch;
+            stagingKey = _keyManager.GetVaultKeyCopy();
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
 
-            ClipboardEntry? existing = _manifest.Entries.FirstOrDefault(e =>
-                e.Type == ClipboardEntryType.FileGroup &&
-                !string.IsNullOrEmpty(e.ContentHash) &&
-                string.Equals(e.ContentHash, groupHash, StringComparison.Ordinal));
-
-            if (existing is not null)
-            {
-                _repository.DiscardStagedFiles(items);
-                DateTimeOffset previousTimestamp = existing.CreatedAtUtc;
-                existing.CreatedAtUtc = DateTimeOffset.UtcNow;
-
-                try
-                {
-                    _repository.SaveManifest(vaultKey, _manifest);
-                }
-                catch
-                {
-                    existing.CreatedAtUtc = previousTimestamp;
-                    throw;
-                }
-
-                return new SaveEntryResult(existing, MovedExistingToTop: true);
-            }
-
-            long totalSize = items.Sum(i => i.SizeBytes);
-            IReadOnlyList<ClipboardEntry> evicted = PlanEvictionOrThrow(totalSize);
-
-            var entry = new ClipboardEntry
-            {
-                Id = Guid.NewGuid(),
-                Type = ClipboardEntryType.FileGroup,
-                CreatedAtUtc = DateTimeOffset.UtcNow,
-                PayloadSizeBytes = totalSize,
-                IsPinned = false,
-                PreviewText = BuildFileGroupPreview(items),
-                ContentHash = groupHash,
-                Files = items
-            };
-
-            var evictedIds = evicted.Select(e => e.Id).ToHashSet();
-            var updatedEntries = _manifest.Entries.Where(e => !evictedIds.Contains(e.Id)).ToList();
-            updatedEntries.Add(entry);
-
-            var updatedManifest = new VaultManifest
-            {
-                Version = _manifest.Version,
-                Entries = updatedEntries
-            };
-
-            _repository.CommitStagedFileGroup(vaultKey, updatedManifest, items);
-            _manifest = updatedManifest;
-            DeleteEvictedObjectFiles(evicted);
-            return new SaveEntryResult(entry, MovedExistingToTop: false);
+        IReadOnlyList<(StoredFileItem Item, string ContentHmac)>? staged = null;
+        string groupHash;
+        try
+        {
+            staged = await _repository.StageAndEncryptFilesAsync(stagingKey, sourceFilePaths, cancellationToken)
+                .ConfigureAwait(false);
+            groupHash = ComputeFileGroupContentHash(stagingKey, staged);
         }
         catch
         {
@@ -267,169 +300,314 @@ public sealed class HistoryService
                 _repository.DiscardStagedFiles(staged.Select(s => s.Item).ToList());
             }
 
+            CryptographicOperations.ZeroMemory(stagingKey);
             throw;
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(vaultKey);
+            CryptographicOperations.ZeroMemory(stagingKey);
+        }
+
+        var items = staged.Select(s => s.Item).ToList();
+
+        await _syncLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_sessionEpoch != capturedEpoch || !_keyManager.IsUnlocked)
+            {
+                _repository.DiscardStagedFiles(items);
+                throw new OperationCanceledException("Хранилище было заблокировано во время сохранения файлов.");
+            }
+
+            byte[] vaultKey = _keyManager.GetVaultKeyCopy();
+            try
+            {
+                ClipboardEntry? existing = _manifest.Entries.FirstOrDefault(e =>
+                    e.Type == ClipboardEntryType.FileGroup &&
+                    !string.IsNullOrEmpty(e.ContentHash) &&
+                    string.Equals(e.ContentHash, groupHash, StringComparison.Ordinal));
+
+                if (existing is not null)
+                {
+                    _repository.DiscardStagedFiles(items);
+                    DateTimeOffset previousTimestamp = existing.CreatedAtUtc;
+                    existing.CreatedAtUtc = DateTimeOffset.UtcNow;
+
+                    try
+                    {
+                        _repository.SaveManifest(vaultKey, _manifest);
+                    }
+                    catch
+                    {
+                        existing.CreatedAtUtc = previousTimestamp;
+                        throw;
+                    }
+
+                    return new SaveEntryResult(existing, MovedExistingToTop: true);
+                }
+
+                long totalSize = items.Sum(i => i.SizeBytes);
+                IReadOnlyList<ClipboardEntry> evicted = PlanEvictionOrThrow(totalSize);
+
+                var entry = new ClipboardEntry
+                {
+                    Id = Guid.NewGuid(),
+                    Type = ClipboardEntryType.FileGroup,
+                    CreatedAtUtc = DateTimeOffset.UtcNow,
+                    PayloadSizeBytes = totalSize,
+                    IsPinned = false,
+                    PreviewText = BuildFileGroupPreview(items),
+                    ContentHash = groupHash,
+                    Files = items
+                };
+
+                var evictedIds = evicted.Select(e => e.Id).ToHashSet();
+                var updatedEntries = _manifest.Entries.Where(e => !evictedIds.Contains(e.Id)).ToList();
+                updatedEntries.Add(entry);
+
+                var updatedManifest = new VaultManifest
+                {
+                    Version = _manifest.Version,
+                    Entries = updatedEntries
+                };
+
+                _repository.CommitStagedFileGroup(vaultKey, updatedManifest, items);
+                _manifest = updatedManifest;
+                DeleteEvictedObjectFiles(evicted);
+                return new SaveEntryResult(entry, MovedExistingToTop: false);
+            }
+            catch
+            {
+                _repository.DiscardStagedFiles(items);
+                throw;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(vaultKey);
+            }
+        }
+        finally
+        {
+            _syncLock.Release();
         }
     }
 
     public ClipboardEntry UpdateText(Guid entryId, string newText)
     {
-        EnsureLoaded();
-
-        ClipboardEntry existing = _manifest.Entries.FirstOrDefault(e => e.Id == entryId)
-            ?? throw new InvalidOperationException("Запись не найдена в истории.");
-
-        if (existing.Type != ClipboardEntryType.Text)
-        {
-            throw new InvalidOperationException("Редактирование поддерживается только для текстовых записей.");
-        }
-
-        byte[] vaultKey = _keyManager.GetVaultKeyCopy();
+        _syncLock.Wait();
         try
         {
-            long newSize = Encoding.UTF8.GetByteCount(newText);
-            IReadOnlyList<ClipboardEntry> evicted = PlanEvictionOrThrow(newSize, excludeEntryId: entryId, countExcludedAsPinned: existing.IsPinned);
+            EnsureLoadedCore();
 
-            string newHash = ComputeTextContentHash(vaultKey, newText);
-            string newPreview = BuildPreview(newText);
+            ClipboardEntry existing = _manifest.Entries.FirstOrDefault(e => e.Id == entryId)
+                ?? throw new InvalidOperationException("Запись не найдена в истории.");
 
-            var updatedEntry = new ClipboardEntry
+            if (existing.Type != ClipboardEntryType.Text)
             {
-                Id = existing.Id,
-                Type = ClipboardEntryType.Text,
-                CreatedAtUtc = existing.CreatedAtUtc,
-                PayloadSizeBytes = newSize,
-                IsPinned = existing.IsPinned,
-                PreviewText = newPreview,
-                ObjectFileName = existing.ObjectFileName,
-                ContentHash = newHash
-            };
+                throw new InvalidOperationException("Редактирование поддерживается только для текстовых записей.");
+            }
 
-            var evictedIds = evicted.Select(e => e.Id).ToHashSet();
-            var updatedManifest = new VaultManifest
+            byte[] vaultKey = _keyManager.GetVaultKeyCopy();
+            try
             {
-                Version = _manifest.Version,
-                Entries = _manifest.Entries
-                    .Where(e => !evictedIds.Contains(e.Id))
-                    .Select(e => e.Id == entryId ? updatedEntry : e)
-                    .ToList()
-            };
+                long newSize = Encoding.UTF8.GetByteCount(newText);
+                IReadOnlyList<ClipboardEntry> evicted = PlanEvictionOrThrow(
+                    newSize,
+                    excludeEntryId: entryId,
+                    countExcludedAsPinned: existing.IsPinned);
 
-            _repository.SaveTextEntry(vaultKey, updatedManifest, updatedEntry, newText);
-            _manifest = updatedManifest;
-            DeleteEvictedObjectFiles(evicted);
-            return updatedEntry;
+                string newHash = ComputeTextContentHash(vaultKey, newText);
+                string newPreview = BuildPreview(newText);
+                string oldObjectFileName = existing.ObjectFileName;
+                string newObjectFileName = $"{Guid.NewGuid():N}.enc";
+
+                var updatedEntry = new ClipboardEntry
+                {
+                    Id = existing.Id,
+                    Type = ClipboardEntryType.Text,
+                    CreatedAtUtc = existing.CreatedAtUtc,
+                    PayloadSizeBytes = newSize,
+                    IsPinned = existing.IsPinned,
+                    PreviewText = newPreview,
+                    ObjectFileName = newObjectFileName,
+                    ContentHash = newHash
+                };
+
+                var evictedIds = evicted.Select(e => e.Id).ToHashSet();
+                var updatedManifest = new VaultManifest
+                {
+                    Version = _manifest.Version,
+                    Entries = _manifest.Entries
+                        .Where(e => !evictedIds.Contains(e.Id))
+                        .Select(e => e.Id == entryId ? updatedEntry : e)
+                        .ToList()
+                };
+
+                // Сохраняем под новым именем объекта; при ошибке оригинал oldObjectFileName не пострадает.
+                _repository.SaveTextEntry(vaultKey, updatedManifest, updatedEntry, newText);
+                _manifest = updatedManifest;
+
+                if (!string.IsNullOrWhiteSpace(oldObjectFileName) &&
+                    !string.Equals(oldObjectFileName, newObjectFileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    _repository.DeleteObjectFiles(new[] { oldObjectFileName });
+                }
+
+                DeleteEvictedObjectFiles(evicted);
+                return updatedEntry;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(vaultKey);
+            }
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(vaultKey);
+            _syncLock.Release();
         }
     }
 
     public ClipboardEntry TogglePin(Guid entryId)
     {
-        EnsureLoaded();
-
-        ClipboardEntry existing = _manifest.Entries.FirstOrDefault(e => e.Id == entryId)
-            ?? throw new InvalidOperationException("Запись не найдена в истории.");
-
-        byte[] vaultKey = _keyManager.GetVaultKeyCopy();
+        _syncLock.Wait();
         try
         {
-            bool previous = existing.IsPinned;
-            existing.IsPinned = !previous;
+            EnsureLoadedCore();
 
+            ClipboardEntry existing = _manifest.Entries.FirstOrDefault(e => e.Id == entryId)
+                ?? throw new InvalidOperationException("Запись не найдена в истории.");
+
+            byte[] vaultKey = _keyManager.GetVaultKeyCopy();
             try
             {
-                _repository.SaveManifest(vaultKey, _manifest);
-                return existing;
+                bool previous = existing.IsPinned;
+                existing.IsPinned = !previous;
+
+                try
+                {
+                    _repository.SaveManifest(vaultKey, _manifest);
+                    return existing;
+                }
+                catch
+                {
+                    existing.IsPinned = previous;
+                    throw;
+                }
             }
-            catch
+            finally
             {
-                existing.IsPinned = previous;
-                throw;
+                CryptographicOperations.ZeroMemory(vaultKey);
             }
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(vaultKey);
+            _syncLock.Release();
         }
     }
 
     public void DeleteEntry(Guid entryId)
     {
-        EnsureLoaded();
-
-        ClipboardEntry? target = _manifest.Entries.FirstOrDefault(e => e.Id == entryId);
-        if (target is null)
-        {
-            return;
-        }
-
-        byte[] vaultKey = _keyManager.GetVaultKeyCopy();
+        _syncLock.Wait();
         try
         {
-            var updatedManifest = new VaultManifest
+            EnsureLoadedCore();
+
+            ClipboardEntry? target = _manifest.Entries.FirstOrDefault(e => e.Id == entryId);
+            if (target is null)
             {
-                Version = _manifest.Version,
-                Entries = _manifest.Entries.Where(e => e.Id != entryId).ToList()
-            };
+                return;
+            }
 
-            // Сначала атомарно обновляем манифест, затем удаляем объекты.
-            _repository.SaveManifest(vaultKey, updatedManifest);
-            _manifest = updatedManifest;
+            byte[] vaultKey = _keyManager.GetVaultKeyCopy();
+            try
+            {
+                var updatedManifest = new VaultManifest
+                {
+                    Version = _manifest.Version,
+                    Entries = _manifest.Entries.Where(e => e.Id != entryId).ToList()
+                };
 
-            var objectFiles = target.Type == ClipboardEntryType.FileGroup
-                ? target.Files.Select(f => f.ObjectFileName).ToList()
-                : new List<string> { target.ObjectFileName };
+                _repository.SaveManifest(vaultKey, updatedManifest);
+                _manifest = updatedManifest;
 
-            _repository.DeleteObjectFiles(objectFiles);
+                var objectFiles = target.Type == ClipboardEntryType.FileGroup
+                    ? target.Files.Select(f => f.ObjectFileName).ToList()
+                    : new List<string> { target.ObjectFileName };
+
+                _repository.DeleteObjectFiles(objectFiles);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(vaultKey);
+            }
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(vaultKey);
+            _syncLock.Release();
         }
     }
 
     public void ClearAll()
     {
-        EnsureLoaded();
-
-        byte[] vaultKey = _keyManager.GetVaultKeyCopy();
+        _syncLock.Wait();
         try
         {
-            var emptyManifest = new VaultManifest
-            {
-                Version = _manifest.Version,
-                Entries = new List<ClipboardEntry>()
-            };
+            EnsureLoadedCore();
 
-            _repository.SaveManifest(vaultKey, emptyManifest);
-            _manifest = emptyManifest;
-            _repository.DeleteAllObjectFiles();
+            byte[] vaultKey = _keyManager.GetVaultKeyCopy();
+            try
+            {
+                var emptyManifest = new VaultManifest
+                {
+                    Version = _manifest.Version,
+                    Entries = new List<ClipboardEntry>()
+                };
+
+                _repository.SaveManifest(vaultKey, emptyManifest);
+                _manifest = emptyManifest;
+                _repository.DeleteAllObjectFiles();
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(vaultKey);
+            }
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(vaultKey);
+            _syncLock.Release();
         }
     }
 
     public ClipboardEntry? GetLatestEntry()
     {
-        EnsureLoaded();
-        return _manifest.Entries
-            .OrderByDescending(e => e.CreatedAtUtc)
-            .FirstOrDefault();
+        _syncLock.Wait();
+        try
+        {
+            EnsureLoadedCore();
+            return _manifest.Entries
+                .OrderByDescending(e => e.CreatedAtUtc)
+                .FirstOrDefault();
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
     }
 
     public string LoadTextContent(ClipboardEntry entry)
     {
-        EnsureLoaded();
+        byte[] vaultKey;
+        _syncLock.Wait();
+        try
+        {
+            EnsureLoadedCore();
+            vaultKey = _keyManager.GetVaultKeyCopy();
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
 
-        byte[] vaultKey = _keyManager.GetVaultKeyCopy();
         try
         {
             return _repository.LoadTextContent(vaultKey, entry);
@@ -445,9 +623,18 @@ public sealed class HistoryService
         string targetDirectory,
         CancellationToken cancellationToken = default)
     {
-        EnsureLoaded();
+        byte[] vaultKey;
+        await _syncLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EnsureLoadedCore();
+            vaultKey = _keyManager.GetVaultKeyCopy();
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
 
-        byte[] vaultKey = _keyManager.GetVaultKeyCopy();
         try
         {
             return await _repository.DecryptFileGroupToDirectoryAsync(
@@ -459,6 +646,30 @@ public sealed class HistoryService
         finally
         {
             CryptographicOperations.ZeroMemory(vaultKey);
+        }
+    }
+
+    private void LoadCore()
+    {
+        byte[] vaultKey = _keyManager.GetVaultKeyCopy();
+        try
+        {
+            _repository.CleanupOrphanTempFiles();
+            _manifest = _repository.LoadManifest(vaultKey);
+            _repository.CleanupUnreferencedObjects(_manifest);
+            _isLoaded = true;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(vaultKey);
+        }
+    }
+
+    private void EnsureLoadedCore()
+    {
+        if (!_isLoaded)
+        {
+            LoadCore();
         }
     }
 
@@ -543,14 +754,6 @@ public sealed class HistoryService
         _repository.DeleteObjectFiles(files);
     }
 
-    private void EnsureLoaded()
-    {
-        if (!_isLoaded)
-        {
-            Load();
-        }
-    }
-
     private static string ComputeTextContentHash(byte[] vaultKey, string text)
     {
         byte[] hashKey = HKDF.DeriveKey(HashAlgorithmName.SHA256, vaultKey, 32, info: ContentHashHkdfInfo);
@@ -615,5 +818,10 @@ public sealed class HistoryService
         }
 
         return normalized[..MaxPreviewLength] + "…";
+    }
+
+    public void Dispose()
+    {
+        _syncLock.Dispose();
     }
 }

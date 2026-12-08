@@ -6,11 +6,19 @@ namespace ClipboardVault.App.Views;
 public partial class VaultSetupWindow : Window
 {
     private readonly IVaultKeyManager _vaultKeyManager;
+    private bool _isBusy;
 
     public VaultSetupWindow(IVaultKeyManager vaultKeyManager)
     {
         _vaultKeyManager = vaultKeyManager;
         InitializeComponent();
+        Closing += (_, e) =>
+        {
+            if (_isBusy)
+            {
+                e.Cancel = true;
+            }
+        };
     }
 
     private void OnModeChanged(object sender, RoutedEventArgs e)
@@ -95,10 +103,14 @@ public partial class VaultSetupWindow : Window
 
     private void SetBusy(bool busy)
     {
+        _isBusy = busy;
         CreateButton.IsEnabled = !busy;
         CancelButton.IsEnabled = !busy;
+        CloseCaptionButton.IsEnabled = !busy;
         DpapiRadioButton.IsEnabled = !busy;
         PasswordRadioButton.IsEnabled = !busy;
+        PasswordBoxInput.IsEnabled = !busy;
+        ConfirmPasswordBoxInput.IsEnabled = !busy;
         CreateButton.Content = busy ? "Создание..." : "Создать хранилище";
     }
 

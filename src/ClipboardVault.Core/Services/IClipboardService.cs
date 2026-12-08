@@ -44,5 +44,7 @@ public interface IClipboardService
 
     ClipboardWriteResult TrySetFileDropList(IReadOnlyList<string> filePaths);
 
-    IReadOnlyList<string>? TryGetCurrentFileDropPaths();
+    bool TryGetCurrentFileDropPaths(out IReadOnlyList<string>? filePaths);
+
+    void ClearIfContainsPathsUnder(string rootDirectory);
 }

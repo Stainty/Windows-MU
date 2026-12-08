@@ -20,6 +20,7 @@
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="32" />
+                <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
@@ -48,240 +49,251 @@
                         Click="OnCancelClick" />
             </Grid>
 
-            <StackPanel Grid.Row="1" Margin="18,8,18,18">
-                <!-- Горячие клавиши -->
-                <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
-                    <StackPanel>
-                        <TextBlock Text="Горячие клавиши"
-                                   Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                                   FontSize="15"
-                                   FontWeight="SemiBold" />
-                        <TextBlock Text="Нажмите на поле и введите сочетание клавиш или кнопку мыши (СКМ, Mouse4/Mouse5, ЛКМ/ПКМ с модификатором)."
-                                   Foreground="{DynamicResource ThemeTextSecondaryBrush}"
-                                   FontSize="12"
-                                   TextWrapping="Wrap"
-                                   Margin="0,4,0,12" />
-
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="230" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Копировать и сохранить:"
+            <ScrollViewer x:Name="ContentScrollViewer"
+                          Grid.Row="1"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="18,8,18,8">
+                    <!-- Горячие клавиши -->
+                    <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Горячие клавиши"
+                                       Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                       FontSize="15"
+                                       FontWeight="SemiBold" />
+                            <TextBlock Text="Нажмите на поле и введите сочетание клавиш или кнопку мыши (СКМ, Mouse4/Mouse5, ЛКМ/ПКМ с модификатором; BackSpace — сброс)."
                                        Foreground="{DynamicResource ThemeTextSecondaryBrush}"
-                                       FontSize="12.5"
-                                       VerticalAlignment="Center" />
-                            <TextBox x:Name="SaveHotkeyTextBox"
-                                     Grid.Column="1"
-                                     Style="{StaticResource DarkTextBoxStyle}"
-                                     IsReadOnly="True"
-                                     PreviewKeyDown="OnHotkeyBoxPreviewKeyDown"
-                                     PreviewMouseDown="OnHotkeyBoxPreviewMouseDown" />
-                        </Grid>
-
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="230" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Вставить последнюю запись:"
-                                       Foreground="{DynamicResource ThemeTextSecondaryBrush}"
-                                       FontSize="12.5"
-                                       VerticalAlignment="Center" />
-                            <TextBox x:Name="PasteHotkeyTextBox"
-                                     Grid.Column="1"
-                                     Style="{StaticResource DarkTextBoxStyle}"
-                                     IsReadOnly="True"
-                                     PreviewKeyDown="OnHotkeyBoxPreviewKeyDown"
-                                     PreviewMouseDown="OnHotkeyBoxPreviewMouseDown" />
-                        </Grid>
-
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="230" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Открыть окно истории:"
-                                       Foreground="{DynamicResource ThemeTextSecondaryBrush}"
-                                       FontSize="12.5"
-                                       VerticalAlignment="Center" />
-                            <TextBox x:Name="HistoryHotkeyTextBox"
-                                     Grid.Column="1"
-                                     Style="{StaticResource DarkTextBoxStyle}"
-                                     IsReadOnly="True"
-                                     PreviewKeyDown="OnHotkeyBoxPreviewKeyDown"
-                                     PreviewMouseDown="OnHotkeyBoxPreviewMouseDown" />
-                        </Grid>
-
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="230" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Быстрый буфер (у курсора):"
-                                       Foreground="{DynamicResource ThemeTextSecondaryBrush}"
-                                       FontSize="12.5"
-                                       VerticalAlignment="Center" />
-                            <TextBox x:Name="QuickClipboardHotkeyTextBox"
-                                     Grid.Column="1"
-                                     Style="{StaticResource DarkTextBoxStyle}"
-                                     IsReadOnly="True"
-                                     PreviewKeyDown="OnHotkeyBoxPreviewKeyDown"
-                                     PreviewMouseDown="OnHotkeyBoxPreviewMouseDown" />
-                        </Grid>
-                    </StackPanel>
-                </Border>
-
-                <!-- Лимит хранилища -->
-                <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
-                    <StackPanel>
-                        <TextBlock Text="Лимит объёма хранилища"
-                                   Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                                   FontSize="15"
-                                   FontWeight="SemiBold" />
-                        <TextBlock x:Name="UsageSummaryTextBlock"
-                                   Foreground="#60A5FA"
-                                   FontSize="12.5"
-                                   TextWrapping="Wrap"
-                                   Margin="0,6,0,4" />
-                        <TextBlock x:Name="PinnedWarningTextBlock"
-                                   Text="Внимание: закреплённые записи превышают текущий лимит. Новые сохранения заблокированы, пока вы не увеличите лимит или не открепите часть записей."
-                                   Foreground="#FBBF24"
-                                   FontSize="12"
-                                   TextWrapping="Wrap"
-                                   Margin="0,0,0,8"
-                                   Visibility="Collapsed" />
-
-                        <Grid Margin="0,6,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="230" />
-                                <ColumnDefinition Width="120" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Максимальный объём (МБ):"
-                                       Foreground="{DynamicResource ThemeTextSecondaryBrush}"
-                                       FontSize="12.5"
-                                       VerticalAlignment="Center" />
-                            <TextBox x:Name="MaxStorageMbTextBox"
-                                     Grid.Column="1"
-                                     Style="{StaticResource DarkTextBoxStyle}" />
-                            <TextBlock Grid.Column="2"
-                                       Text=" (от 1 до 10240 МБ)"
-                                       Foreground="{DynamicResource ThemeTextMutedBrush}"
                                        FontSize="12"
-                                       VerticalAlignment="Center"
-                                       Margin="8,0,0,0" />
-                        </Grid>
-                    </StackPanel>
-                </Border>
+                                       TextWrapping="Wrap"
+                                       Margin="0,4,0,12" />
 
-                <!-- Автозапуск -->
-                <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
-                    <StackPanel>
-                        <TextBlock Text="Запуск вместе с Windows"
-                                   Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                                   FontSize="15"
-                                   FontWeight="SemiBold"
-                                   Margin="0,0,0,10" />
-
-                        <RadioButton x:Name="TaskSchedulerRadioButton"
-                                     Style="{StaticResource DarkRadioButtonStyle}"
-                                     Margin="0,0,0,8">
-                            <StackPanel>
-                                <TextBlock Text="Планировщик заданий Windows (рекомендуется, быстрый старт)"
-                                           Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                                           FontWeight="SemiBold" />
-                                <TextBlock Text="Без ~10-секундной задержки автозапуска проводника."
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="220" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Копировать и сохранить:"
                                            Foreground="{DynamicResource ThemeTextSecondaryBrush}"
-                                           FontSize="11.5" />
-                            </StackPanel>
-                        </RadioButton>
-
-                        <RadioButton x:Name="RegistryRunRadioButton"
-                                     Style="{StaticResource DarkRadioButtonStyle}"
-                                     Margin="0,0,0,8">
-                            <TextBlock Text="Обычный автозапуск (реестр Windows)"
-                                       Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
-                        </RadioButton>
-
-                        <RadioButton x:Name="NoAutostartRadioButton"
-                                     Style="{StaticResource DarkRadioButtonStyle}">
-                            <TextBlock Text="Без автозапуска"
-                                       Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
-                        </RadioButton>
-                    </StackPanel>
-                </Border>
-
-                <!-- Защита паролем (установка в DPAPI-режиме или смена в парольном режиме) -->
-                <Border x:Name="ChangePasswordCard"
-                        Style="{StaticResource CardStyle}"
-                        Margin="0,0,0,12"
-                        Visibility="Collapsed">
-                    <StackPanel>
-                        <TextBlock x:Name="PasswordSectionTitleTextBlock"
-                                   Text="Смена пароля хранилища"
-                                   Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                                   FontSize="15"
-                                   FontWeight="SemiBold"
-                                   Margin="0,0,0,4" />
-                        <TextBlock x:Name="PasswordSectionHintTextBlock"
-                                   Text="При смене пароля текущие записи сохраняются без перешифрования."
-                                   Foreground="{DynamicResource ThemeTextSecondaryBrush}"
-                                   FontSize="12"
-                                   TextWrapping="Wrap"
-                                   Margin="0,0,0,10" />
-
-                        <Grid x:Name="OldPasswordRow" Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="170" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Текущий пароль:"
-                                       Foreground="{DynamicResource ThemeTextSecondaryBrush}"
-                                       FontSize="12.5"
-                                       VerticalAlignment="Center" />
-                            <PasswordBox x:Name="OldPasswordBox"
+                                           FontSize="12.5"
+                                           VerticalAlignment="Center" />
+                                <TextBox x:Name="SaveHotkeyTextBox"
                                          Grid.Column="1"
-                                         Style="{StaticResource DarkPasswordBoxStyle}" />
-                        </Grid>
+                                         Style="{StaticResource DarkTextBoxStyle}"
+                                         IsReadOnly="True"
+                                         PreviewKeyDown="OnHotkeyBoxPreviewKeyDown"
+                                         PreviewMouseDown="OnHotkeyBoxPreviewMouseDown" />
+                            </Grid>
 
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="170" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Новый пароль:"
-                                       Foreground="{DynamicResource ThemeTextSecondaryBrush}"
-                                       FontSize="12.5"
-                                       VerticalAlignment="Center" />
-                            <PasswordBox x:Name="NewPasswordBox"
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="220" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Вставить последнюю запись:"
+                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                           FontSize="12.5"
+                                           VerticalAlignment="Center" />
+                                <TextBox x:Name="PasteHotkeyTextBox"
                                          Grid.Column="1"
-                                         Style="{StaticResource DarkPasswordBoxStyle}" />
-                        </Grid>
+                                         Style="{StaticResource DarkTextBoxStyle}"
+                                         IsReadOnly="True"
+                                         PreviewKeyDown="OnHotkeyBoxPreviewKeyDown"
+                                         PreviewMouseDown="OnHotkeyBoxPreviewMouseDown" />
+                            </Grid>
 
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="170" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Подтверждение:"
-                                       Foreground="{DynamicResource ThemeTextSecondaryBrush}"
-                                       FontSize="12.5"
-                                       VerticalAlignment="Center" />
-                            <PasswordBox x:Name="ConfirmNewPasswordBox"
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="220" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Открыть окно истории:"
+                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                           FontSize="12.5"
+                                           VerticalAlignment="Center" />
+                                <TextBox x:Name="HistoryHotkeyTextBox"
                                          Grid.Column="1"
-                                         Style="{StaticResource DarkPasswordBoxStyle}" />
-                            <Button x:Name="ChangePasswordButton"
-                                    Grid.Column="2"
-                                    Style="{StaticResource SecondaryButtonStyle}"
-                                    Content="Сменить пароль"
-                                    Margin="8,0,0,0"
-                                    Click="OnChangePasswordClick" />
-                        </Grid>
-                    </StackPanel>
-                </Border>
+                                         Style="{StaticResource DarkTextBoxStyle}"
+                                         IsReadOnly="True"
+                                         PreviewKeyDown="OnHotkeyBoxPreviewKeyDown"
+                                         PreviewMouseDown="OnHotkeyBoxPreviewMouseDown" />
+                            </Grid>
 
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="220" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Быстрый буфер (у курсора):"
+                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                           FontSize="12.5"
+                                           VerticalAlignment="Center" />
+                                <TextBox x:Name="QuickClipboardHotkeyTextBox"
+                                         Grid.Column="1"
+                                         Style="{StaticResource DarkTextBoxStyle}"
+                                         IsReadOnly="True"
+                                         PreviewKeyDown="OnHotkeyBoxPreviewKeyDown"
+                                         PreviewMouseDown="OnHotkeyBoxPreviewMouseDown" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Лимит хранилища -->
+                    <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Лимит объёма хранилища"
+                                       Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                       FontSize="15"
+                                       FontWeight="SemiBold" />
+                            <TextBlock x:Name="UsageSummaryTextBlock"
+                                       Foreground="#60A5FA"
+                                       FontSize="12.5"
+                                       TextWrapping="Wrap"
+                                       Margin="0,6,0,4" />
+                            <TextBlock x:Name="PinnedWarningTextBlock"
+                                       Text="Внимание: закреплённые записи превышают текущий лимит. Новые сохранения заблокированы, пока вы не увеличите лимит или не открепите часть записей."
+                                       Foreground="#FBBF24"
+                                       FontSize="12"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,8"
+                                       Visibility="Collapsed" />
+
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="220" />
+                                    <ColumnDefinition Width="120" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Максимальный объём (МБ):"
+                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                           FontSize="12.5"
+                                           VerticalAlignment="Center" />
+                                <TextBox x:Name="MaxStorageMbTextBox"
+                                         Grid.Column="1"
+                                         Style="{StaticResource DarkTextBoxStyle}" />
+                                <TextBlock Grid.Column="2"
+                                           Text=" (от 1 до 10240 МБ)"
+                                           Foreground="{DynamicResource ThemeTextMutedBrush}"
+                                           FontSize="12"
+                                           VerticalAlignment="Center"
+                                           Margin="8,0,0,0" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Автозапуск -->
+                    <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Запуск вместе с Windows"
+                                       Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                       FontSize="15"
+                                       FontWeight="SemiBold"
+                                       Margin="0,0,0,10" />
+
+                            <RadioButton x:Name="TaskSchedulerRadioButton"
+                                         Style="{StaticResource DarkRadioButtonStyle}"
+                                         Margin="0,0,0,8">
+                                <StackPanel>
+                                    <TextBlock Text="Планировщик заданий Windows (рекомендуется, быстрый старт)"
+                                               Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                               FontWeight="SemiBold" />
+                                    <TextBlock Text="Без ~10-секундной задержки автозапуска проводника."
+                                               Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                               FontSize="11.5" />
+                                </StackPanel>
+                            </RadioButton>
+
+                            <RadioButton x:Name="RegistryRunRadioButton"
+                                         Style="{StaticResource DarkRadioButtonStyle}"
+                                         Margin="0,0,0,8">
+                                <TextBlock Text="Обычный автозапуск (реестр Windows)"
+                                           Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
+                            </RadioButton>
+
+                            <RadioButton x:Name="NoAutostartRadioButton"
+                                         Style="{StaticResource DarkRadioButtonStyle}">
+                                <TextBlock Text="Без автозапуска"
+                                           Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
+                            </RadioButton>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Защита паролем -->
+                    <Border x:Name="ChangePasswordCard"
+                            Style="{StaticResource CardStyle}"
+                            Margin="0,0,0,6"
+                            Visibility="Collapsed">
+                        <StackPanel>
+                            <TextBlock x:Name="PasswordSectionTitleTextBlock"
+                                       Text="Смена пароля хранилища"
+                                       Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                       FontSize="15"
+                                       FontWeight="SemiBold"
+                                       Margin="0,0,0,4" />
+                            <TextBlock x:Name="PasswordSectionHintTextBlock"
+                                       Text="При смене пароля текущие записи сохраняются без перешифрования."
+                                       Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                       FontSize="12"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,10" />
+
+                            <Grid x:Name="OldPasswordRow" Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Текущий пароль:"
+                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                           FontSize="12.5"
+                                           VerticalAlignment="Center" />
+                                <PasswordBox x:Name="OldPasswordBox"
+                                             Grid.Column="1"
+                                             Style="{StaticResource DarkPasswordBoxStyle}"
+                                             PreviewKeyDown="OnPasswordBoxPreviewKeyDown" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Новый пароль:"
+                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                           FontSize="12.5"
+                                           VerticalAlignment="Center" />
+                                <PasswordBox x:Name="NewPasswordBox"
+                                             Grid.Column="1"
+                                             Style="{StaticResource DarkPasswordBoxStyle}"
+                                             PreviewKeyDown="OnPasswordBoxPreviewKeyDown" />
+                            </Grid>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Подтверждение:"
+                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                           FontSize="12.5"
+                                           VerticalAlignment="Center" />
+                                <PasswordBox x:Name="ConfirmNewPasswordBox"
+                                             Grid.Column="1"
+                                             Style="{StaticResource DarkPasswordBoxStyle}"
+                                             PreviewKeyDown="OnPasswordBoxPreviewKeyDown" />
+                                <Button x:Name="ChangePasswordButton"
+                                        Grid.Column="2"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Content="Сменить пароль"
+                                        Margin="8,0,0,0"
+                                        Click="OnChangePasswordClick" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Закреплённый футер -->
+            <StackPanel Grid.Row="2" Margin="18,6,18,16">
                 <TextBlock x:Name="ErrorTextBlock"
                            Foreground="#F87171"
                            FontSize="12.5"
@@ -290,7 +302,8 @@
                            Visibility="Collapsed" />
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button Style="{StaticResource SecondaryButtonStyle}"
+                    <Button x:Name="CancelButton"
+                            Style="{StaticResource SecondaryButtonStyle}"
                             Content="Отмена"
                             MinWidth="96"
                             Margin="0,0,8,0"
@@ -300,7 +313,6 @@
                             Style="{StaticResource PrimaryButtonStyle}"
                             Content="Сохранить"
                             MinWidth="110"
-                            IsDefault="True"
                             Click="OnSaveClick" />
                 </StackPanel>
             </StackPanel>

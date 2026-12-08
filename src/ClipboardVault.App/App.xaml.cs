@@ -19,6 +19,7 @@ public partial class App : Application
 
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
+        TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
         _bootstrapper = new AppBootstrapper(this);
         if (!_bootstrapper.Start())
@@ -44,6 +45,12 @@ public partial class App : Application
         {
             SafeDiagnosticLogger.LogError("appdomain", ex);
         }
+    }
+
+    private static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
+    {
+        SafeDiagnosticLogger.LogError("unobserved-task", e.Exception);
+        e.SetObserved();
     }
 
     protected override void OnExit(ExitEventArgs e)

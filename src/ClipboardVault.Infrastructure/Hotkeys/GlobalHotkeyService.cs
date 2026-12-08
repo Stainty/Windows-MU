@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using ClipboardVault.Core.Hotkeys;
+using ClipboardVault.Infrastructure.Services;
 
 namespace ClipboardVault.Infrastructure.Hotkeys;
 
@@ -17,9 +18,13 @@ public sealed class GlobalHotkeyService : IHotkeyService
 
     private const int WhMouseLl = 14;
     private const int WmLButtonDown = 0x0201;
+    private const int WmLButtonUp = 0x0202;
     private const int WmRButtonDown = 0x0204;
+    private const int WmRButtonUp = 0x0205;
     private const int WmMButtonDown = 0x0207;
+    private const int WmMButtonUp = 0x0208;
     private const int WmXButtonDown = 0x020B;
+    private const int WmXButtonUp = 0x020C;
 
     private const int VkControl = 0x11;
     private const int VkMenu = 0x12;
@@ -30,6 +35,7 @@ public sealed class GlobalHotkeyService : IHotkeyService
     private readonly HotkeyMessageWindow _messageWindow;
     private readonly Dictionary<int, HotkeyAction> _registeredIds = new();
     private readonly List<(HotkeyAction Action, HotkeyModifiers Modifiers, MouseBindingButton Button)> _mouseBindings = new();
+    private readonly HashSet<MouseBindingButton> _suppressedDownButtons = new();
     private readonly NativeMethods.LowLevelMouseProc _mouseProc;
     private IntPtr _mouseHookHandle;
     private int _nextId = 100;
@@ -51,6 +57,8 @@ public sealed class GlobalHotkeyService : IHotkeyService
         UnregisterAll();
 
         var results = new List<HotkeyRegistrationResult>(bindings.Count);
+        var pendingMouseResults = new List<(int Index, HotkeyAction Action, HotkeyGesture Gesture)>();
+
         foreach (var (action, gesture) in bindings)
         {
             if (gesture.InputKind == BindingInputKind.Mouse)
@@ -66,6 +74,7 @@ public sealed class GlobalHotkeyService : IHotkeyService
                 }
 
                 _mouseBindings.Add((action, gesture.Modifiers, gesture.MouseButton));
+                pendingMouseResults.Add((results.Count, action, gesture));
                 results.Add(new HotkeyRegistrationResult(action, gesture, true));
                 continue;
             }
@@ -93,9 +102,17 @@ public sealed class GlobalHotkeyService : IHotkeyService
             }
         }
 
-        if (_mouseBindings.Count > 0)
+        if (_mouseBindings.Count > 0 && !InstallMouseHook())
         {
-            InstallMouseHook();
+            _mouseBindings.Clear();
+            foreach (var (index, action, gesture) in pendingMouseResults)
+            {
+                results[index] = new HotkeyRegistrationResult(
+                    action,
+                    gesture,
+                    false,
+                    $"Не удалось установить системный перехватчик мыши для {gesture.DisplayName}.");
+            }
         }
 
         return results;
@@ -105,6 +122,7 @@ public sealed class GlobalHotkeyService : IHotkeyService
     {
         UninstallMouseHook();
         _mouseBindings.Clear();
+        _suppressedDownButtons.Clear();
 
         if (_messageWindow.Handle == IntPtr.Zero)
         {
@@ -120,11 +138,11 @@ public sealed class GlobalHotkeyService : IHotkeyService
         _registeredIds.Clear();
     }
 
-    private void InstallMouseHook()
+    private bool InstallMouseHook()
     {
         if (_mouseHookHandle != IntPtr.Zero)
         {
-            return;
+            return true;
         }
 
         using Process currentProcess = Process.GetCurrentProcess();
@@ -134,6 +152,14 @@ public sealed class GlobalHotkeyService : IHotkeyService
             : IntPtr.Zero;
 
         _mouseHookHandle = NativeMethods.SetWindowsHookEx(WhMouseLl, _mouseProc, moduleHandle, 0);
+        if (_mouseHookHandle == IntPtr.Zero)
+        {
+            int err = Marshal.GetLastWin32Error();
+            SafeDiagnosticLogger.LogError("install-mouse-hook", new Win32Exception(err));
+            return false;
+        }
+
+        return true;
     }
 
     private void UninstallMouseHook()
@@ -150,47 +176,65 @@ public sealed class GlobalHotkeyService : IHotkeyService
         if (nCode >= 0 && _mouseBindings.Count > 0)
         {
             int msg = wParam.ToInt32();
-            MouseBindingButton button = MouseBindingButton.None;
-
-            if (msg == WmMButtonDown)
-            {
-                button = MouseBindingButton.Middle;
-            }
-            else if (msg == WmLButtonDown)
-            {
-                button = MouseBindingButton.Left;
-            }
-            else if (msg == WmRButtonDown)
-            {
-                button = MouseBindingButton.Right;
-            }
-            else if (msg == WmXButtonDown)
-            {
-                var hookStruct = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
-                int xButton = (int)((hookStruct.MouseData >> 16) & 0xFFFF);
-                button = xButton switch
-                {
-                    1 => MouseBindingButton.XButton1,
-                    2 => MouseBindingButton.XButton2,
-                    _ => MouseBindingButton.None
-                };
-            }
+            (MouseBindingButton button, bool isDown, bool isUp) = ClassifyMouseMessage(msg, lParam);
 
             if (button != MouseBindingButton.None)
             {
-                HotkeyModifiers currentMods = GetCurrentKeyboardModifiers();
-                foreach (var (action, modifiers, boundButton) in _mouseBindings)
+                if (isUp && _suppressedDownButtons.Remove(button))
                 {
-                    if (boundButton == button && modifiers == currentMods)
+                    // Подавляем парный *ButtonUp, чтобы не оставлять «осиротевший» клик в целевом окне.
+                    return new IntPtr(1);
+                }
+
+                if (isDown)
+                {
+                    HotkeyModifiers currentMods = GetCurrentKeyboardModifiers();
+                    foreach (var (action, modifiers, boundButton) in _mouseBindings)
                     {
-                        ThreadPool.QueueUserWorkItem(_ => HotkeyPressed?.Invoke(this, action));
-                        return new IntPtr(1);
+                        if (boundButton == button && modifiers == currentMods)
+                        {
+                            _suppressedDownButtons.Add(button);
+                            ThreadPool.QueueUserWorkItem(_ => HotkeyPressed?.Invoke(this, action));
+                            return new IntPtr(1);
+                        }
                     }
                 }
             }
         }
 
         return NativeMethods.CallNextHookEx(_mouseHookHandle, nCode, wParam, lParam);
+    }
+
+    private static (MouseBindingButton Button, bool IsDown, bool IsUp) ClassifyMouseMessage(int msg, IntPtr lParam)
+    {
+        switch (msg)
+        {
+            case WmLButtonDown:
+                return (MouseBindingButton.Left, true, false);
+            case WmLButtonUp:
+                return (MouseBindingButton.Left, false, true);
+            case WmRButtonDown:
+                return (MouseBindingButton.Right, true, false);
+            case WmRButtonUp:
+                return (MouseBindingButton.Right, false, true);
+            case WmMButtonDown:
+                return (MouseBindingButton.Middle, true, false);
+            case WmMButtonUp:
+                return (MouseBindingButton.Middle, false, true);
+            case WmXButtonDown:
+            case WmXButtonUp:
+                var hookStruct = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
+                int xButton = (int)((hookStruct.MouseData >> 16) & 0xFFFF);
+                MouseBindingButton btn = xButton switch
+                {
+                    1 => MouseBindingButton.XButton1,
+                    2 => MouseBindingButton.XButton2,
+                    _ => MouseBindingButton.None
+                };
+                return (btn, msg == WmXButtonDown, msg == WmXButtonUp);
+            default:
+                return (MouseBindingButton.None, false, false);
+        }
     }
 
     private static HotkeyModifiers GetCurrentKeyboardModifiers()

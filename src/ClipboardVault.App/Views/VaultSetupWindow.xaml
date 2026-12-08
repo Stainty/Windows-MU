@@ -42,7 +42,8 @@
                            FontWeight="SemiBold"
                            VerticalAlignment="Center" />
 
-                <Button Grid.Column="2"
+                <Button x:Name="CloseCaptionButton"
+                        Grid.Column="2"
                         Style="{StaticResource CloseCaptionButtonStyle}"
                         Content="✕"
                         Click="OnCancelClick" />
