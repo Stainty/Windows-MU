@@ -130,6 +130,7 @@ public sealed class WindowDiscovery
             ? _monitorService.GetMonitorForRect(placement.rcNormalPosition, monitors)
             : _monitorService.GetMonitorForWindow(hwnd, monitors);
         var work = monitor?.WorkArea ?? new MonitorBounds(0, 0, 1920, 1080);
+        var monArea = monitor?.MonitorArea ?? work;
 
         NativeMethods.RECT sourceRect;
         if (showState == WindowShowState.Normal && !isMinimized)
@@ -144,14 +145,17 @@ public sealed class WindowDiscovery
         }
         else
         {
-            // rcNormalPosition в WINDOWPLACEMENT задан в координатах рабочей области.
+            // rcNormalPosition в WINDOWPLACEMENT задан в координатах виртуального экрана
+            // со смещением только на панель задач целевого монитора.
+            var offsetX = work.Left - monArea.Left;
+            var offsetY = work.Top - monArea.Top;
             var normal = placement.rcNormalPosition;
             sourceRect = new NativeMethods.RECT
             {
-                Left = work.Left + normal.Left,
-                Top = work.Top + normal.Top,
-                Right = work.Left + normal.Right,
-                Bottom = work.Top + normal.Bottom
+                Left = normal.Left + offsetX,
+                Top = normal.Top + offsetY,
+                Right = normal.Right + offsetX,
+                Bottom = normal.Bottom + offsetY
             };
         }
 

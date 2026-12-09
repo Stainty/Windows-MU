@@ -29,7 +29,7 @@
         <SolidColorBrush x:Key="ThemeInnerPanelBorderBrush" Color="#1E293B"/>
         <SolidColorBrush x:Key="ThemeTextPrimaryBrush" Color="#F8FAFC"/>
         <SolidColorBrush x:Key="ThemeTextSecondaryBrush" Color="#94A3B8"/>
-        <SolidColorBrush x:Key="ThemeTextMutedBrush" Color="#64748B"/>
+        <SolidColorBrush x:Key="ThemeTextMutedBrush" Color="#8496AD"/>
         <SolidColorBrush x:Key="ThemeInputBackgroundBrush" Color="#0B1120"/>
         <SolidColorBrush x:Key="ThemeInputForegroundBrush" Color="#F8FAFC"/>
         <SolidColorBrush x:Key="ThemeInputBorderBrush" Color="#334155"/>

@@ -31,6 +31,7 @@ public partial class SettingsWindow : Window
     {
         private uint _modifiers;
         private int _virtualKey;
+        private bool _isCapturing;
 
         public string PresetId { get; init; } = string.Empty;
         public string PresetName { get; init; } = string.Empty;
@@ -61,7 +62,22 @@ public partial class SettingsWindow : Window
             }
         }
 
-        public string HotkeyDisplay => PresetHotkeyBinding.FormatHotkey(Modifiers, VirtualKey);
+        public bool IsCapturing
+        {
+            get => _isCapturing;
+            set
+            {
+                if (_isCapturing != value)
+                {
+                    _isCapturing = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HotkeyDisplay)));
+                }
+            }
+        }
+
+        public string HotkeyDisplay => IsCapturing
+            ? "Нажмите клавиши…"
+            : PresetHotkeyBinding.FormatHotkey(Modifiers, VirtualKey);
 
         public event PropertyChangedEventHandler? PropertyChanged;
     }
@@ -125,23 +141,23 @@ public partial class SettingsWindow : Window
 
     private void OnHotkeyBoxGotFocus(object sender, RoutedEventArgs e)
     {
-        if (sender is TextBox tb)
+        if (sender is TextBox { Tag: HotkeyRow row })
         {
-            tb.Text = "Нажмите клавиши…";
+            row.IsCapturing = true;
         }
     }
 
     private void OnHotkeyBoxLostFocus(object sender, RoutedEventArgs e)
     {
-        if (sender is TextBox { Tag: HotkeyRow row } tb)
+        if (sender is TextBox { Tag: HotkeyRow row })
         {
-            tb.Text = row.HotkeyDisplay;
+            row.IsCapturing = false;
         }
     }
 
     private void OnHotkeyBoxPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (sender is not TextBox { Tag: HotkeyRow row } tb)
+        if (sender is not TextBox { Tag: HotkeyRow row })
         {
             return;
         }
@@ -164,7 +180,7 @@ public partial class SettingsWindow : Window
 
         if (key == Key.Escape)
         {
-            tb.Text = row.HotkeyDisplay;
+            row.IsCapturing = false;
             Keyboard.ClearFocus();
             return;
         }
@@ -173,7 +189,7 @@ public partial class SettingsWindow : Window
         {
             row.Modifiers = 0;
             row.VirtualKey = 0;
-            tb.Text = row.HotkeyDisplay;
+            row.IsCapturing = false;
             Keyboard.ClearFocus();
             return;
         }
@@ -215,7 +231,7 @@ public partial class SettingsWindow : Window
 
         row.Modifiers = mods;
         row.VirtualKey = vk;
-        tb.Text = row.HotkeyDisplay;
+        row.IsCapturing = false;
         Keyboard.ClearFocus();
     }
 

@@ -48,9 +48,14 @@ public sealed class WindowSpec
     };
 
     [JsonIgnore]
-    public string MonitorDisplay => string.IsNullOrWhiteSpace(MonitorDeviceName)
-        ? "Основной монитор"
-        : MonitorDeviceName.Replace(@"\\.\", "", StringComparison.Ordinal);
+    public string? FriendlyMonitorName { get; set; }
+
+    [JsonIgnore]
+    public string MonitorDisplay => !string.IsNullOrWhiteSpace(FriendlyMonitorName)
+        ? FriendlyMonitorName
+        : string.IsNullOrWhiteSpace(MonitorDeviceName)
+            ? "Основной монитор"
+            : MonitorDeviceName.Replace(@"\\.\", "", StringComparison.Ordinal);
 }
 
 /// <summary>

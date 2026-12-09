@@ -102,7 +102,8 @@ public sealed class ActivationCoordinator
                 {
                     var alreadyRunning = action.LaunchIfMissing &&
                         !string.IsNullOrWhiteSpace(action.Path) &&
-                        IsApplicationAlreadyRunning(action.Path, initialWindows, runningProcessPaths);
+                        (launchedExePaths.Contains(action.Path) ||
+                         IsApplicationAlreadyRunning(action.Path, initialWindows, runningProcessPaths));
 
                     if (alreadyRunning)
                     {
@@ -234,10 +235,11 @@ public sealed class ActivationCoordinator
             while (true)
             {
                 var liveWindows = await Task.Run(() => _windowDiscovery.DiscoverUserWindows(), CancellationToken.None);
-                finalMatches = _matcher.Match(windows, liveWindows);
+                var timedOut = DateTime.UtcNow >= deadline;
+                finalMatches = _matcher.Match(windows, liveWindows, allowSplashFallback: timedOut);
 
                 var allResolved = finalMatches.All(m => m.Status is WindowMatchStatus.Matched or WindowMatchStatus.AccessDenied);
-                if (allResolved || DateTime.UtcNow >= deadline || cancellationToken.IsCancellationRequested)
+                if (allResolved || timedOut || cancellationToken.IsCancellationRequested)
                 {
                     if (cancellationToken.IsCancellationRequested)
                     {

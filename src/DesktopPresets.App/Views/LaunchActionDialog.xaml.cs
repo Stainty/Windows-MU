@@ -103,6 +103,12 @@ public partial class LaunchActionDialog : Window
         LaunchIfMissingCheckBox.Visibility = kind == LaunchActionKind.Exe
             ? Visibility.Visible
             : Visibility.Collapsed;
+
+        if (IsLoaded && Owner is not null)
+        {
+            UpdateLayout();
+            Top = Math.Max(0, Owner.Top + (Owner.ActualHeight - ActualHeight) / 2);
+        }
     }
 
     private void OnBrowseFileClick(object sender, RoutedEventArgs e)

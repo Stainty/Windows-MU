@@ -28,6 +28,11 @@ public sealed class ProcessLaunchService
             ? action.WorkingDirectory.Trim()
             : Path.GetDirectoryName(resolvedPath) ?? string.Empty;
 
+        if (action.Kind == LaunchActionKind.Bat && workingDir.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            workingDir = Environment.SystemDirectory;
+        }
+
         if (!string.IsNullOrWhiteSpace(workingDir) && !Directory.Exists(workingDir))
         {
             return new ActionExecutionResult(false, $"Рабочая директория не найдена: {workingDir}");

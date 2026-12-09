@@ -50,6 +50,11 @@ public partial class SnapshotWizardWindow : Window
         ToggleSelectAllButton.Content = anySelected ? "Снять все" : "Выбрать все";
     }
 
+    private void OnWindowSelectionCheckClick(object sender, RoutedEventArgs e)
+    {
+        UpdateSelectAllButtonText();
+    }
+
     private void OnToggleSelectAllClick(object sender, RoutedEventArgs e)
     {
         var target = !_windows.Any(w => w.IsSelected);
@@ -164,6 +169,7 @@ public partial class SnapshotWizardWindow : Window
         _windows.Add(manualItem);
         WindowsGrid.SelectedItem = manualItem;
         WindowsGrid.ScrollIntoView(manualItem);
+        UpdateSelectAllButtonText();
         StatusTextBlock.Text = $"Добавлено вручную: {processName} (всего в списке: {_windows.Count})";
     }
 

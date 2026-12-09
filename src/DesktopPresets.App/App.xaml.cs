@@ -167,18 +167,29 @@ public partial class App : Application
 
     private async Task RunDefaultPresetOnStartupAsync()
     {
-        if (string.IsNullOrWhiteSpace(_settings.DefaultPresetId))
+        try
         {
-            return;
-        }
+            if (string.IsNullOrWhiteSpace(_settings.DefaultPresetId))
+            {
+                return;
+            }
 
-        var preset = _presetManager.Presets.FirstOrDefault(p => p.Id == _settings.DefaultPresetId);
-        if (preset is null)
+            var preset = _presetManager.Presets.FirstOrDefault(p => p.Id == _settings.DefaultPresetId);
+            if (preset is null)
+            {
+                return;
+            }
+
+            var report = await _activationCoordinator.ActivateAsync(preset, progress: null, CancellationToken.None);
+            if (!report.WasCancelled && report.HasErrors)
+            {
+                LoggingService.Warn($"Автозапуск пресета '{preset.Name}' завершился с замечаниями.");
+            }
+        }
+        catch (Exception ex)
         {
-            return;
+            LoggingService.Error("Ошибка при автозапуске пресета по умолчанию", ex);
         }
-
-        await _activationCoordinator.ActivateAsync(preset, progress: null, CancellationToken.None);
     }
 
     private void StartActivationListener()

@@ -48,7 +48,8 @@ public partial class QuickSelectorWindow : Window
         {
             if (IsVisible)
             {
-                Dispatcher.BeginInvoke(() =>
+                SubtitleText.Text = DefaultSubtitle;
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
                 {
                     if (PresetsItemsControl.ItemContainerGenerator.ContainerFromIndex(0) is FrameworkElement container)
                     {
@@ -116,11 +117,13 @@ public partial class QuickSelectorWindow : Window
 
         var progress = new Progress<string>(msg => SubtitleText.Text = msg);
 
+        var wasCancelled = false;
         try
         {
             var report = await _activationCoordinator.ActivateAsync(preset, progress, _cts.Token);
             if (report.WasCancelled)
             {
+                wasCancelled = true;
                 SubtitleText.Text = "Запуск отменён.";
             }
             else if (report.HasErrors)
@@ -163,7 +166,10 @@ public partial class QuickSelectorWindow : Window
             _cts = null;
             PresetsItemsControl.IsEnabled = true;
             CancelButton.Visibility = Visibility.Collapsed;
-            SubtitleText.Text = DefaultSubtitle;
+            if (!wasCancelled)
+            {
+                SubtitleText.Text = DefaultSubtitle;
+            }
         }
     }
 

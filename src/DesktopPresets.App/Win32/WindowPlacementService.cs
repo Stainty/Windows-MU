@@ -95,6 +95,8 @@ public sealed class WindowPlacementService
 
         if (spec.ShowState == WindowShowState.Minimized)
         {
+            var offsetX = work.Left - targetMonitor.MonitorArea.Left;
+            var offsetY = work.Top - targetMonitor.MonitorArea.Top;
             var placement = new NativeMethods.WINDOWPLACEMENT
             {
                 length = Marshal.SizeOf<NativeMethods.WINDOWPLACEMENT>()
@@ -103,10 +105,10 @@ public sealed class WindowPlacementService
             placement.showCmd = NativeMethods.SW_SHOWMINNOACTIVE;
             placement.rcNormalPosition = new NativeMethods.RECT
             {
-                Left = x - work.Left,
-                Top = y - work.Top,
-                Right = x - work.Left + width,
-                Bottom = y - work.Top + height
+                Left = x - offsetX,
+                Top = y - offsetY,
+                Right = x - offsetX + width,
+                Bottom = y - offsetY + height
             };
             NativeMethods.SetWindowPlacement(hwnd, ref placement);
 
@@ -124,25 +126,30 @@ public sealed class WindowPlacementService
 
         // Сначала переводим в обычное состояние и задаём нормальные координаты на целевом мониторе.
         NativeMethods.ShowWindow(hwnd, NativeMethods.SW_SHOWNORMAL);
+
+        // Компенсируем невидимую тень рамки DWM, чтобы видимые границы совпали с DWMWA_EXTENDED_FRAME_BOUNDS.
+        var (adjX, adjY, adjW, adjH) = AdjustForDwmFrame(hwnd, x, y, width, height);
+
         var posOk = NativeMethods.SetWindowPos(
             hwnd,
             IntPtr.Zero,
-            x,
-            y,
-            width,
-            height,
+            adjX,
+            adjY,
+            adjW,
+            adjH,
             NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE);
 
         if (posOk)
         {
             // Повторный вызов компенсирует изменение размера после WM_DPICHANGED при переносе на монитор с другим DPI.
+            (adjX, adjY, adjW, adjH) = AdjustForDwmFrame(hwnd, x, y, width, height);
             NativeMethods.SetWindowPos(
                 hwnd,
                 IntPtr.Zero,
-                x,
-                y,
-                width,
-                height,
+                adjX,
+                adjY,
+                adjW,
+                adjH,
                 NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE);
         }
 
@@ -166,6 +173,30 @@ public sealed class WindowPlacementService
             : "Восстановлено.";
 
         return new WindowRestoreItemResult(spec, WindowRestoreStatus.Restored, note, movedFromMissing);
+    }
+
+    private static (int X, int Y, int Width, int Height) AdjustForDwmFrame(IntPtr hwnd, int x, int y, int width, int height)
+    {
+        if (NativeMethods.GetWindowRect(hwnd, out var winRect) &&
+            NativeMethods.DwmGetWindowAttribute(
+                hwnd,
+                NativeMethods.DWMWA_EXTENDED_FRAME_BOUNDS,
+                out NativeMethods.RECT dwmRect,
+                Marshal.SizeOf<NativeMethods.RECT>()) == 0)
+        {
+            var leftInset = dwmRect.Left - winRect.Left;
+            var topInset = dwmRect.Top - winRect.Top;
+            var rightInset = winRect.Right - dwmRect.Right;
+            var bottomInset = winRect.Bottom - dwmRect.Bottom;
+
+            if (leftInset >= 0 && topInset >= 0 && rightInset >= 0 && bottomInset >= 0 &&
+                leftInset <= 20 && topInset <= 20 && rightInset <= 20 && bottomInset <= 20)
+            {
+                return (x - leftInset, y - topInset, width + leftInset + rightInset, height + topInset + bottomInset);
+            }
+        }
+
+        return (x, y, width, height);
     }
 
     private static (MonitorInfoItem Monitor, bool MovedFromMissing) ResolveMonitor(

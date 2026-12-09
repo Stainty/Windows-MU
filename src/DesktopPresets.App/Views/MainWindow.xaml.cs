@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     private readonly ActivationCoordinator _activationCoordinator;
     private readonly ProcessLaunchService _processLaunchService = new();
     private readonly UrlLaunchService _urlLaunchService = new();
+    private readonly MonitorService _monitorService = new();
     private readonly WindowPlacementService _windowPlacementService = new();
     private readonly Action _onOpenSettings;
     private readonly Action _onCreateSnapshot;
@@ -136,6 +137,14 @@ public partial class MainWindow : Window
         }
 
         SelectedPresetTitle.Text = $"Пресет «{selected.Name}» — действий: {selected.LaunchActions.Count}, окон: {selected.Windows.Count}";
+        var monitors = _monitorService.GetMonitors();
+        foreach (var win in selected.Windows)
+        {
+            var match = monitors.FirstOrDefault(m =>
+                string.Equals(m.DeviceName, win.MonitorDeviceName, StringComparison.OrdinalIgnoreCase));
+            win.FriendlyMonitorName = match?.FriendlyLabel;
+        }
+
         QuickSelectorCheckBox.IsEnabled = true;
         QuickSelectorCheckBox.IsChecked = selected.IsInQuickSelector;
         QuickOrderUpButton.IsEnabled = selected.IsInQuickSelector;

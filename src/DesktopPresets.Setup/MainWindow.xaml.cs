@@ -64,33 +64,49 @@ public partial class MainWindow : Window
                 File.Delete(desktopLnk);
             }
 
+            Registry.CurrentUser.DeleteSubKeyTree(UninstallKeyPath, throwOnMissingSubKey: false);
+
+            var scheduleSelfDelete = false;
+            var safeInstallDir = false;
             if (!string.IsNullOrWhiteSpace(installDir) && Directory.Exists(installDir))
             {
-                // Планируем удаление папки после завершения самого процесса деинсталлятора.
-                var selfPath = Environment.ProcessPath ?? string.Empty;
-                if (!string.IsNullOrWhiteSpace(selfPath) &&
-                    selfPath.StartsWith(installDir, StringComparison.OrdinalIgnoreCase))
+                var fullInstall = Path.GetFullPath(installDir).TrimEnd(Path.DirectorySeparatorChar);
+                var root = Path.GetPathRoot(fullInstall)?.TrimEnd(Path.DirectorySeparatorChar);
+                safeInstallDir = !string.IsNullOrWhiteSpace(root) &&
+                                 !string.Equals(fullInstall, root, StringComparison.OrdinalIgnoreCase) &&
+                                 (File.Exists(Path.Combine(fullInstall, "DesktopPresets.exe")) ||
+                                  File.Exists(Path.Combine(fullInstall, "DesktopPresets-Uninstall.exe")));
+
+                if (safeInstallDir)
                 {
-                    var cmd = $"/c timeout /t 2 /nobreak >nul & rmdir /s /q \"{installDir}\"";
-                    Process.Start(new ProcessStartInfo("cmd.exe", cmd)
+                    var selfPath = Environment.ProcessPath ?? string.Empty;
+                    if (!string.IsNullOrWhiteSpace(selfPath) &&
+                        selfPath.StartsWith(fullInstall, StringComparison.OrdinalIgnoreCase))
                     {
-                        CreateNoWindow = true,
-                        UseShellExecute = false
-                    });
-                }
-                else
-                {
-                    Directory.Delete(installDir, recursive: true);
+                        scheduleSelfDelete = true;
+                    }
+                    else
+                    {
+                        Directory.Delete(fullInstall, recursive: true);
+                    }
                 }
             }
-
-            Registry.CurrentUser.DeleteSubKeyTree(UninstallKeyPath, throwOnMissingSubKey: false);
 
             MessageBox.Show(
                 "Desktop Presets удалён. Ваши пресеты и настройки сохранены в %LocalAppData%\\DesktopPresets.",
                 "Удаление завершено",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
+
+            if (scheduleSelfDelete && safeInstallDir && !string.IsNullOrWhiteSpace(installDir))
+            {
+                var cmd = $"/c ping 127.0.0.1 -n 3 >nul & rmdir /s /q \"{installDir}\"";
+                Process.Start(new ProcessStartInfo("cmd.exe", cmd)
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+            }
         }
         catch (Exception ex)
         {

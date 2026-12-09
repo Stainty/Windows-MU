@@ -23,7 +23,8 @@ public sealed class WindowIdentityMatcher
 {
     public IReadOnlyList<WindowMatchResult> Match(
         IEnumerable<WindowSpec> specs,
-        IReadOnlyList<DiscoveredWindow> liveWindows)
+        IReadOnlyList<DiscoveredWindow> liveWindows,
+        bool allowSplashFallback = true)
     {
         var results = new List<WindowMatchResult>();
         var claimedHwnds = new HashSet<IntPtr>();
@@ -45,6 +46,18 @@ public sealed class WindowIdentityMatcher
             if (candidates.Count == 1)
             {
                 var win = candidates[0];
+                if (!allowSplashFallback &&
+                    !string.IsNullOrWhiteSpace(spec.ClassName) &&
+                    !string.Equals(win.ClassName, spec.ClassName, StringComparison.OrdinalIgnoreCase))
+                {
+                    results.Add(new WindowMatchResult(
+                        spec,
+                        WindowMatchStatus.NotFound,
+                        null,
+                        "Ожидается основное окно приложения."));
+                    continue;
+                }
+
                 if (win.IsAccessDenied)
                 {
                     results.Add(new WindowMatchResult(
