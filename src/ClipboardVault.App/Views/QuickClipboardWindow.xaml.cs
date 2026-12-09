@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -11,9 +12,17 @@ namespace ClipboardVault.App.Views;
 
 public partial class QuickClipboardWindow : Window
 {
+    private const int WhMouseLl = 14;
+    private const int WmLButtonDown = 0x0201;
+    private const int WmRButtonDown = 0x0204;
+    private const int WmMButtonDown = 0x0207;
+
     private readonly List<EntryListItem> _items = new();
+    private readonly NativeMethods.LowLevelMouseProc _outsideMouseProc;
     private Func<ClipboardEntry, IntPtr, Task>? _pasteEntryAction;
     private IntPtr _targetWindowHandle;
+    private IntPtr _outsideMouseHook;
+    private IntPtr _windowHwnd;
     private bool _isSyncingScroll;
     private int _selectedIndex;
 
@@ -22,6 +31,7 @@ public partial class QuickClipboardWindow : Window
     public QuickClipboardWindow()
     {
         InitializeComponent();
+        _outsideMouseProc = OutsideMouseHookCallback;
         Deactivated += (_, _) => HidePopup();
         Closing += OnWindowClosing;
     }
@@ -55,7 +65,14 @@ public partial class QuickClipboardWindow : Window
         }
 
         UpdateLayout();
+        _windowHwnd = new WindowInteropHelper(this).Handle;
         PositionNearCursorPhysical();
+        InstallOutsideClickHook();
+
+        if (_windowHwnd != IntPtr.Zero)
+        {
+            NativeMethods.SetForegroundWindow(_windowHwnd);
+        }
 
         Activate();
         Focus();
@@ -293,8 +310,59 @@ public partial class QuickClipboardWindow : Window
         }
     }
 
+    private void InstallOutsideClickHook()
+    {
+        if (_outsideMouseHook != IntPtr.Zero)
+        {
+            return;
+        }
+
+        using Process currentProcess = Process.GetCurrentProcess();
+        using ProcessModule? mainModule = currentProcess.MainModule;
+        IntPtr moduleHandle = mainModule is not null
+            ? NativeMethods.GetModuleHandle(mainModule.ModuleName)
+            : IntPtr.Zero;
+
+        _outsideMouseHook = NativeMethods.SetWindowsHookEx(WhMouseLl, _outsideMouseProc, moduleHandle, 0);
+    }
+
+    private void UninstallOutsideClickHook()
+    {
+        if (_outsideMouseHook != IntPtr.Zero)
+        {
+            NativeMethods.UnhookWindowsHookEx(_outsideMouseHook);
+            _outsideMouseHook = IntPtr.Zero;
+        }
+    }
+
+    private IntPtr OutsideMouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        if (nCode >= 0 && _windowHwnd != IntPtr.Zero)
+        {
+            int msg = wParam.ToInt32();
+            if (msg is WmLButtonDown or WmRButtonDown or WmMButtonDown)
+            {
+                var hookStruct = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
+                if (NativeMethods.GetWindowRect(_windowHwnd, out RECT rect))
+                {
+                    bool inside = hookStruct.Pt.X >= rect.Left &&
+                                  hookStruct.Pt.X <= rect.Right &&
+                                  hookStruct.Pt.Y >= rect.Top &&
+                                  hookStruct.Pt.Y <= rect.Bottom;
+                    if (!inside)
+                    {
+                        Dispatcher.BeginInvoke(HidePopup);
+                    }
+                }
+            }
+        }
+
+        return NativeMethods.CallNextHookEx(_outsideMouseHook, nCode, wParam, lParam);
+    }
+
     private void HidePopup()
     {
+        UninstallOutsideClickHook();
         if (IsVisible)
         {
             Hide();
@@ -303,6 +371,7 @@ public partial class QuickClipboardWindow : Window
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
+        UninstallOutsideClickHook();
         if (!AllowClose)
         {
             e.Cancel = true;
@@ -335,8 +404,20 @@ public partial class QuickClipboardWindow : Window
         public uint dwFlags;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MSLLHOOKSTRUCT
+    {
+        public POINT Pt;
+        public uint MouseData;
+        public uint Flags;
+        public uint Time;
+        public IntPtr DwExtraInfo;
+    }
+
     private static class NativeMethods
     {
+        public delegate IntPtr LowLevelMouseProc(int nCode, IntPtr wParam, IntPtr lParam);
+
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool GetCursorPos(out POINT lpPoint);
@@ -357,5 +438,26 @@ public partial class QuickClipboardWindow : Window
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        public static extern IntPtr SetWindowsHookEx(int idHook, LowLevelMouseProc lpfn, IntPtr hMod, uint dwThreadId);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool UnhookWindowsHookEx(IntPtr hhk);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        public static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        public static extern IntPtr GetModuleHandle(string? lpModuleName);
     }
 }
