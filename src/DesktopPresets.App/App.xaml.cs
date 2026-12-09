@@ -93,7 +93,7 @@ public partial class App : Application
         _presetManager.PresetDeleted += OnPresetDeleted;
 
         _trayService = new TrayService(
-            onOpenQuickSelector: ShowQuickSelector,
+            onOpenQuickSelector: () => ShowQuickSelector(),
             onOpenMainWindow: ShowMainWindow,
             onCreateSnapshot: OpenSnapshotWizard,
             onOpenSettings: OpenSettingsWindow,
@@ -146,7 +146,7 @@ public partial class App : Application
             switch (_settings.StartupBehavior)
             {
                 case StartupBehavior.ShowQuickSelector:
-                    ShowQuickSelector();
+                    ShowQuickSelector(stayOpenUntilClosed: true);
                     break;
                 case StartupBehavior.RunDefaultPreset:
                     _ = RunDefaultPresetOnStartupAsync();
@@ -205,7 +205,7 @@ public partial class App : Application
                 var index = WaitHandle.WaitAny(handles);
                 if (index == 0)
                 {
-                    Dispatcher.BeginInvoke(ShowQuickSelector);
+                    Dispatcher.BeginInvoke(() => ShowQuickSelector());
                 }
                 else
                 {
@@ -234,23 +234,25 @@ public partial class App : Application
         }
     }
 
-    private void ShowQuickSelector()
+    private void ShowQuickSelector(bool stayOpenUntilClosed = false)
     {
         _quickSelectorWindow ??= new QuickSelectorWindow(_presetManager, _activationCoordinator, ShowMainWindow);
 
+        _quickSelectorWindow.SetStayOpenUntilClosed(stayOpenUntilClosed);
         _quickSelectorWindow.RefreshButtons();
         if (!_quickSelectorWindow.IsVisible)
         {
             _quickSelectorWindow.Show();
         }
 
+        _quickSelectorWindow.Topmost = true;
         _quickSelectorWindow.Activate();
         _quickSelectorWindow.Focus();
     }
 
     private void ShowMainWindow()
     {
-        _mainWindow ??= new MainWindow(_presetManager, _activationCoordinator, OpenSettingsWindow, OpenSnapshotWizard, ShowQuickSelector);
+        _mainWindow ??= new MainWindow(_presetManager, _activationCoordinator, OpenSettingsWindow, OpenSnapshotWizard, () => ShowQuickSelector());
 
         if (!_mainWindow.IsVisible)
         {

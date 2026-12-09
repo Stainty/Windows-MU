@@ -33,6 +33,8 @@ public partial class QuickSelectorWindow : Window
     private CancellationTokenSource? _cts;
     private List<Preset> _visibleItems = [];
     private bool _isShowingDialog;
+    private bool _stayOpenUntilClosed;
+    private DateTime _shownAtUtc;
 
     public QuickSelectorWindow(
         PresetManager presetManager,
@@ -48,6 +50,7 @@ public partial class QuickSelectorWindow : Window
         {
             if (IsVisible)
             {
+                _shownAtUtc = DateTime.UtcNow;
                 SubtitleText.Text = DefaultSubtitle;
                 Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
                 {
@@ -59,6 +62,11 @@ public partial class QuickSelectorWindow : Window
                 });
             }
         };
+    }
+
+    public void SetStayOpenUntilClosed(bool stayOpen)
+    {
+        _stayOpenUntilClosed = stayOpen;
     }
 
     public void RefreshButtons()
@@ -192,6 +200,11 @@ public partial class QuickSelectorWindow : Window
 
     private void OnWindowDeactivated(object sender, EventArgs e)
     {
+        if (_stayOpenUntilClosed || (DateTime.UtcNow - _shownAtUtc).TotalMilliseconds < 400)
+        {
+            return;
+        }
+
         if (_cts is null && !_isShowingDialog && IsVisible)
         {
             Hide();
