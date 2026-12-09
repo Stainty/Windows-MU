@@ -40,6 +40,29 @@ namespace FastFolders.App.Icons
         [DllImport("user32.dll", SetLastError = true)]
         static extern bool DestroyIcon(IntPtr hIcon);
 
+        [DllImport("shell32.dll", EntryPoint = "#727")]
+        static extern int SHGetImageList(int iImageList, ref Guid riid, out IImageList ppv);
+
+        [ComImport]
+        [Guid("46EB5926-582E-4017-9FDF-E8998DAA0950")]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IImageList
+        {
+            int Add(IntPtr hbmImage, IntPtr hbmMask, ref int pi);
+            int ReplaceIcon(int i, IntPtr hicon, ref int pi);
+            int SetOverlayImage(int iImage, int iOverlay);
+            int Replace(int i, IntPtr hbmImage, IntPtr hbmMask);
+            int AddMasked(IntPtr hbmImage, int crMask, ref int pi);
+            int Draw(IntPtr pimldp);
+            int Remove(int i);
+            int GetIcon(int i, int flags, out IntPtr picon);
+        }
+
+        const int SHIL_EXTRALARGE = 0x2; // 48x48
+        const int SHIL_JUMBO = 0x4;      // 256x256
+        const uint SHGFI_SYSICONINDEX = 0x000004000;
+        const int ILD_TRANSPARENT = 0x00000001;
+
         public static BitmapSource CreateFourThumbnailsIcon(FolderStyle style = FolderStyle.Custom, IList<string>? filePaths = null, int size = 256)
         {
             filePaths ??= Array.Empty<string>();
@@ -110,6 +133,7 @@ namespace FastFolders.App.Icons
                             Source = imgSource,
                             Margin = new Thickness(size * 0.02)
                         };
+                        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
                         thumbBorder.Child = img;
                     }
                 }
@@ -203,15 +227,12 @@ namespace FastFolders.App.Icons
 
         private static BitmapSource ResizeBitmap(BitmapSource source, int targetSize)
         {
-            double scale = (double)targetSize / source.PixelWidth;
-            var transformed = new TransformedBitmap(source, new ScaleTransform(scale, scale));
-            transformed.Freeze();
-
             var rtb = new RenderTargetBitmap(targetSize, targetSize, 96, 96, PixelFormats.Pbgra32);
             var dv = new DrawingVisual();
+            RenderOptions.SetBitmapScalingMode(dv, BitmapScalingMode.HighQuality);
             using (var dc = dv.RenderOpen())
             {
-                dc.DrawImage(transformed, new Rect(0, 0, targetSize, targetSize));
+                dc.DrawImage(source, new Rect(0, 0, targetSize, targetSize));
             }
             rtb.Render(dv);
             rtb.Freeze();
@@ -229,7 +250,7 @@ namespace FastFolders.App.Icons
 
         public static void SaveMultiResolutionIco(BitmapSource baseBitmap256, string outPath)
         {
-            int[] sizes = { 16, 32, 48, 256 };
+            int[] sizes = { 16, 32, 48, 64, 96, 128, 256 };
             var pngList = new List<(int size, byte[] bytes)>();
 
             foreach (int sz in sizes)
@@ -284,7 +305,34 @@ namespace FastFolders.App.Icons
             try
             {
                 SHFILEINFO shfi = new SHFILEINFO();
-                IntPtr hIcon = SHGetFileInfo(path, 0, ref shfi, (uint)Marshal.SizeOf(shfi), 0x000000100 /* SHGFI_ICON */ | 0x000000000 /* SHGFI_LARGEICON */);
+                IntPtr hSysImgList = SHGetFileInfo(path, 0, ref shfi, (uint)Marshal.SizeOf(shfi), SHGFI_SYSICONINDEX);
+                if (hSysImgList != IntPtr.Zero)
+                {
+                    Guid iidImageList = new Guid("46EB5926-582E-4017-9FDF-E8998DAA0950");
+                    foreach (int listType in new[] { SHIL_JUMBO, SHIL_EXTRALARGE })
+                    {
+                        if (SHGetImageList(listType, ref iidImageList, out var imgList) == 0 && imgList != null)
+                        {
+                            try
+                            {
+                                if (imgList.GetIcon(shfi.iIcon, ILD_TRANSPARENT, out IntPtr hJumbo) == 0 && hJumbo != IntPtr.Zero)
+                                {
+                                    var img = Imaging.CreateBitmapSourceFromHIcon(hJumbo, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                                    DestroyIcon(hJumbo);
+                                    img.Freeze();
+                                    return img;
+                                }
+                            }
+                            finally
+                            {
+                                Marshal.ReleaseComObject(imgList);
+                            }
+                        }
+                    }
+                }
+
+                shfi = new SHFILEINFO();
+                SHGetFileInfo(path, 0, ref shfi, (uint)Marshal.SizeOf(shfi), 0x000000100 /* SHGFI_ICON */ | 0x000000000 /* SHGFI_LARGEICON */);
                 if (shfi.hIcon != IntPtr.Zero)
                 {
                     var img = Imaging.CreateBitmapSourceFromHIcon(shfi.hIcon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
