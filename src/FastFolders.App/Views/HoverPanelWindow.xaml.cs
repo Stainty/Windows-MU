@@ -494,22 +494,22 @@ namespace FastFolders.App.Views
             int physPanelW = Math.Max(1, (int)Math.Round(panelW * scaleX));
             int physPanelH = Math.Max(1, (int)Math.Round(panelH * scaleY));
 
-            int physX = iconInfo.ScreenRight + 10;
+            int physX = iconInfo.ScreenRight + 4;
             int physY = iconInfo.ScreenTop;
 
             if (physX + physPanelW > mi.rcWork.right)
             {
-                int leftCandidate = iconInfo.ScreenLeft - physPanelW - 10;
+                int leftCandidate = iconInfo.ScreenLeft - physPanelW - 4;
                 if (leftCandidate >= mi.rcWork.left)
                 {
                     physX = leftCandidate;
                 }
                 else
                 {
-                    physX = Math.Max(mi.rcWork.left + 10, Math.Min(iconInfo.ScreenLeft, mi.rcWork.right - physPanelW - 10));
-                    int belowY = iconInfo.ScreenBottom + 10;
-                    int aboveY = iconInfo.ScreenTop - physPanelH - 10;
-                    physY = (belowY + physPanelH <= mi.rcWork.bottom) ? belowY : Math.Max(mi.rcWork.top + 10, aboveY);
+                    physX = Math.Max(mi.rcWork.left + 4, Math.Min(iconInfo.ScreenLeft, mi.rcWork.right - physPanelW - 4));
+                    int belowY = iconInfo.ScreenBottom + 4;
+                    int aboveY = iconInfo.ScreenTop - physPanelH - 4;
+                    physY = (belowY + physPanelH <= mi.rcWork.bottom) ? belowY : Math.Max(mi.rcWork.top + 4, aboveY);
                 }
             }
 
@@ -530,14 +530,48 @@ namespace FastFolders.App.Views
             }
         }
 
-        public bool IsCursorOverPanelWindow(int screenX, int screenY)
+        public bool IsCursorOverPanelOrBridge(int screenX, int screenY)
         {
             if (!this.IsVisible || _windowHwnd == IntPtr.Zero) return false;
-            if (GetWindowRect(_windowHwnd, out RECT winRect) && winRect.right > winRect.left)
+            if (!GetWindowRect(_windowHwnd, out RECT winRect) || winRect.right <= winRect.left) return false;
+
+            const int margin = 8;
+            if (screenX >= winRect.left && screenX <= winRect.right &&
+                screenY >= winRect.top && screenY <= winRect.bottom)
             {
-                return screenX >= winRect.left && screenX <= winRect.right &&
-                       screenY >= winRect.top && screenY <= winRect.bottom;
+                return true;
             }
+
+            // Narrow bridge between the active icon and its open panel
+            if (winRect.left > CurrentIconInfo.ScreenRight)
+            {
+                if (screenX >= CurrentIconInfo.ScreenRight - 2 && screenX <= winRect.left + 2 &&
+                    screenY >= Math.Max(CurrentIconInfo.ScreenTop, winRect.top) - margin &&
+                    screenY <= Math.Min(CurrentIconInfo.ScreenBottom, winRect.bottom) + margin)
+                    return true;
+            }
+            else if (winRect.right < CurrentIconInfo.ScreenLeft)
+            {
+                if (screenX >= winRect.right - 2 && screenX <= CurrentIconInfo.ScreenLeft + 2 &&
+                    screenY >= Math.Max(CurrentIconInfo.ScreenTop, winRect.top) - margin &&
+                    screenY <= Math.Min(CurrentIconInfo.ScreenBottom, winRect.bottom) + margin)
+                    return true;
+            }
+            else if (winRect.top > CurrentIconInfo.ScreenBottom)
+            {
+                if (screenX >= Math.Max(CurrentIconInfo.ScreenLeft, winRect.left) - margin &&
+                    screenX <= Math.Min(CurrentIconInfo.ScreenRight, winRect.right) + margin &&
+                    screenY >= CurrentIconInfo.ScreenBottom - 2 && screenY <= winRect.top + 2)
+                    return true;
+            }
+            else if (winRect.bottom < CurrentIconInfo.ScreenTop)
+            {
+                if (screenX >= Math.Max(CurrentIconInfo.ScreenLeft, winRect.left) - margin &&
+                    screenX <= Math.Min(CurrentIconInfo.ScreenRight, winRect.right) + margin &&
+                    screenY >= winRect.bottom - 2 && screenY <= CurrentIconInfo.ScreenTop + 2)
+                    return true;
+            }
+
             return false;
         }
 

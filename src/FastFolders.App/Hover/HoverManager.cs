@@ -282,11 +282,11 @@ namespace FastFolders.App.Hover
                     }
                 }
 
-                // Keep priority on the currently open panel when cursor is inside the panel window,
-                // even if another FastFolder icon on the desktop sits underneath the panel.
+                // Keep priority on the currently open panel when cursor is inside the panel window or the bridge to it,
+                // even if another FastFolder icon on the desktop sits underneath.
                 IntPtr hwndUnder = WindowFromPoint(pt);
                 bool cursorOnOpenPanel = (_panelHwnd != IntPtr.Zero && (hwndUnder == _panelHwnd || IsChild(_panelHwnd, hwndUnder)))
-                    || _panel.IsCursorOverPanelWindow(pt.x, pt.y);
+                    || _panel.IsCursorOverPanelOrBridge(pt.x, pt.y);
 
                 if (!cursorOnOpenPanel)
                 {
