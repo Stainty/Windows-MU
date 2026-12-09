@@ -136,6 +136,7 @@ namespace FastFolders.App.Views
         private bool _openItemOnSingleClick = false;
         private readonly Action<AppConfig> _configSavedHandler;
         public event Action<string>? FolderContentsChanged;
+        public event Action? PanelCloseRequested;
 
         public HoverPanelWindow(LibraryManager? library = null)
         {
@@ -394,6 +395,7 @@ namespace FastFolders.App.Views
             {
                 foreach (var it in Items) it.IsSelected = false;
                 _lastAnchorItem = null;
+                PanelCloseRequested?.Invoke();
                 e.Handled = true;
             }
             else if (e.Key == Key.Enter)
@@ -526,6 +528,17 @@ namespace FastFolders.App.Views
                 this.Left = physX / scaleX;
                 this.Top = physY / scaleY;
             }
+        }
+
+        public bool IsCursorOverPanelWindow(int screenX, int screenY)
+        {
+            if (!this.IsVisible || _windowHwnd == IntPtr.Zero) return false;
+            if (GetWindowRect(_windowHwnd, out RECT winRect) && winRect.right > winRect.left)
+            {
+                return screenX >= winRect.left && screenX <= winRect.right &&
+                       screenY >= winRect.top && screenY <= winRect.bottom;
+            }
+            return false;
         }
 
         public bool IsCursorInsideUnion(int screenX, int screenY)

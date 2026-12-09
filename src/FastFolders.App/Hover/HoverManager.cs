@@ -33,6 +33,7 @@ namespace FastFolders.App.Hover
         private int _ticksSinceRefresh = 0;
         private int _isRefreshingDesktop = 0;
         private int _pendingRefresh = 0;
+        private string? _suppressedFolderPath;
         private readonly Action<AppConfig> _configSavedHandler;
         private static readonly Dictionary<string, (long Ticks, BitmapSource? Icon)> _iconCache = new(StringComparer.OrdinalIgnoreCase);
 
@@ -41,6 +42,7 @@ namespace FastFolders.App.Hover
 
         const int VK_LBUTTON = 0x01;
         const int VK_RBUTTON = 0x02;
+        const int VK_ESCAPE = 0x1B;
 
         [DllImport("user32.dll")]
         static extern bool GetCursorPos(out POINT lpPoint);
@@ -113,6 +115,7 @@ namespace FastFolders.App.Hover
             _panel = new HoverPanelWindow(_library);
             _panelHwnd = new WindowInteropHelper(_panel).EnsureHandle();
             _panel.FolderContentsChanged += OnPanelFolderContentsChanged;
+            _panel.PanelCloseRequested += ClosePanelByUser;
 
             _timer = new DispatcherTimer(DispatcherPriority.Render)
             {
@@ -269,28 +272,47 @@ namespace FastFolders.App.Hover
                 // Do not close panel while user interacts with context menu or modal dialog
                 if (_panel.IsInteracting) return;
 
-                var folders = _desktopFastFolders;
-
-                // Check if cursor is directly over another FastFolder icon
-                DesktopItemInfo? otherFolder = null;
-                for (int i = 0; i < folders.Count; i++)
+                if ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0)
                 {
-                    var f = folders[i];
-                    if (f.Contains(pt.x, pt.y) && !string.Equals(f.FullPath, _panel.CurrentIconInfo.FullPath, StringComparison.OrdinalIgnoreCase))
+                    IntPtr fg = GetForegroundWindow();
+                    if (fg == _panelHwnd || DesktopHelper.IsDesktopWindow(fg))
                     {
-                        otherFolder = f;
-                        break;
+                        ClosePanelByUser();
+                        return;
                     }
                 }
 
-                if (otherFolder.HasValue)
+                // Keep priority on the currently open panel when cursor is inside the panel window,
+                // even if another FastFolder icon on the desktop sits underneath the panel.
+                IntPtr hwndUnder = WindowFromPoint(pt);
+                bool cursorOnOpenPanel = (_panelHwnd != IntPtr.Zero && (hwndUnder == _panelHwnd || IsChild(_panelHwnd, hwndUnder)))
+                    || _panel.IsCursorOverPanelWindow(pt.x, pt.y);
+
+                if (!cursorOnOpenPanel)
                 {
-                    _panel.HidePanel();
-                    _isPanelShown = false;
-                    _hoveredItem = otherFolder.Value;
-                    _hoverStartTime = DateTime.UtcNow;
-                    _library.Log($"[HoverManager] Немедленное переключение панели на '{otherFolder.Value.Name}'");
-                    return;
+                    var folders = _desktopFastFolders;
+
+                    // Check if cursor is directly over another FastFolder icon on the desktop
+                    DesktopItemInfo? otherFolder = null;
+                    for (int i = 0; i < folders.Count; i++)
+                    {
+                        var f = folders[i];
+                        if (f.Contains(pt.x, pt.y) && !string.Equals(f.FullPath, _panel.CurrentIconInfo.FullPath, StringComparison.OrdinalIgnoreCase))
+                        {
+                            otherFolder = f;
+                            break;
+                        }
+                    }
+
+                    if (otherFolder.HasValue)
+                    {
+                        _panel.HidePanel();
+                        _isPanelShown = false;
+                        _hoveredItem = otherFolder.Value;
+                        _hoverStartTime = DateTime.UtcNow;
+                        _library.Log($"[HoverManager] Немедленное переключение панели на '{otherFolder.Value.Name}'");
+                        return;
+                    }
                 }
 
                 // Check if cursor has left the union area of the icon and the panel,
@@ -338,6 +360,13 @@ namespace FastFolders.App.Hover
 
             if (matched.HasValue)
             {
+                if (!string.IsNullOrEmpty(_suppressedFolderPath) &&
+                    string.Equals(matched.Value.FullPath, _suppressedFolderPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+                _suppressedFolderPath = null;
+
                 if (_hoveredItem?.FullPath != matched.Value.FullPath)
                 {
                     _hoveredItem = matched.Value;
@@ -354,9 +383,20 @@ namespace FastFolders.App.Hover
             }
             else
             {
+                _suppressedFolderPath = null;
                 _hoveredItem = null;
                 _hoverStartTime = DateTime.MinValue;
             }
+        }
+
+        private void ClosePanelByUser()
+        {
+            _suppressedFolderPath = _panel.CurrentIconInfo.FullPath;
+            _panel.HidePanel();
+            _isPanelShown = false;
+            _hoveredItem = null;
+            _hoverStartTime = DateTime.MinValue;
+            _library.Log("[HoverManager] Закрытие hover-панели по клавише Esc");
         }
 
         private void ShowPanelForFolder(DesktopItemInfo iconInfo)
