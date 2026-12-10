@@ -12,6 +12,8 @@ namespace DesktopPresets.App.Views;
 /// </summary>
 public partial class QuickSelectorWindow : Window
 {
+    private sealed record QuickSelectorCardItem(int Number, Preset Preset);
+
     private const int MaxButtons = 9;
     private const string DefaultSubtitle = "Выберите рабочее пространство (клавиши 1–9)";
 
@@ -82,7 +84,9 @@ public partial class QuickSelectorWindow : Window
             ? pinned
             : _presetManager.Presets.Take(MaxButtons).ToList();
 
-        PresetsItemsControl.ItemsSource = _visibleItems;
+        PresetsItemsControl.ItemsSource = _visibleItems
+            .Select((preset, index) => new QuickSelectorCardItem(index + 1, preset))
+            .ToList();
         EmptyHintText.Visibility = _visibleItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
         GridColumns = _visibleItems.Count switch
@@ -104,7 +108,14 @@ public partial class QuickSelectorWindow : Window
 
     private async void OnPresetButtonClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: Preset preset })
+        var preset = (sender as Button)?.Tag switch
+        {
+            QuickSelectorCardItem card => card.Preset,
+            Preset p => p,
+            _ => null
+        };
+
+        if (preset is null)
         {
             return;
         }

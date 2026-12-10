@@ -65,8 +65,8 @@
                                 Padding="12,10"
                                 Tag="{Binding}"
                                 Click="OnPresetButtonClick"
-                                HorizontalContentAlignment="Left"
-                                VerticalContentAlignment="Center"
+                                HorizontalContentAlignment="Stretch"
+                                VerticalContentAlignment="Stretch"
                                 Foreground="{DynamicResource ThemeTextPrimaryBrush}"
                                 BorderBrush="{DynamicResource ThemeCardBorderBrush}"
                                 BorderThickness="1">
@@ -102,17 +102,26 @@
                                     </Setter>
                                 </Style>
                             </Button.Style>
-                            <StackPanel>
-                                <TextBlock Text="{Binding Name}"
-                                           FontSize="14"
+                            <Grid>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
+                                    <TextBlock Text="{Binding Preset.Name}"
+                                               FontSize="14"
+                                               FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding Preset.QuickSelectorSubtitle}"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                                               Margin="0,4,0,0"
+                                               TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                                <TextBlock Text="{Binding Number}"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Bottom"
+                                           FontSize="11"
                                            FontWeight="SemiBold"
-                                           TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Text="{Binding QuickSelectorSubtitle}"
-                                           FontSize="11.5"
-                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"
-                                           Margin="0,4,0,0"
-                                           TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
+                                           Opacity="0.7"
+                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
+                            </Grid>
                         </Button>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
