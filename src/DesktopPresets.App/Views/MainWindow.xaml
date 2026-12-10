@@ -82,7 +82,7 @@
                     </StackPanel>
 
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Content="Создать из рабочего стола"
+                        <Button Content="Создать из рабочего стола (бета)"
                                 Margin="0,0,8,0"
                                 Click="OnCreateSnapshotClick"/>
                         <Button Content="Быстрый селектор"
@@ -171,7 +171,7 @@
                                            Foreground="{DynamicResource ThemeTextSecondaryBrush}"
                                            HorizontalAlignment="Center"
                                            Margin="0,0,0,14"/>
-                                <Button Content="Создать из рабочего стола"
+                                <Button Content="Создать из рабочего стола (бета)"
                                         Style="{StaticResource PrimaryButtonStyle}"
                                         HorizontalAlignment="Center"
                                         Click="OnCreateSnapshotClick"/>

@@ -33,11 +33,46 @@ public partial class SnapshotWizardWindow : Window
 
     private void RefreshWindows()
     {
+        var previousByHwnd = _windows
+            .Where(w => w.Hwnd != IntPtr.Zero)
+            .GroupBy(w => w.Hwnd)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var previousByIdentity = _windows
+            .Where(w => w.Hwnd != IntPtr.Zero)
+            .GroupBy(w => $"{w.ExecutablePath}|{w.ProcessName}|{w.Title}", StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        var manualItems = _windows
+            .Where(w => w.Hwnd == IntPtr.Zero)
+            .ToList();
+
         _windows.Clear();
         var discovered = _windowDiscovery.DiscoverUserWindows();
         foreach (var item in discovered)
         {
+            if (previousByHwnd.TryGetValue(item.Hwnd, out var prev) ||
+                previousByIdentity.TryGetValue($"{item.ExecutablePath}|{item.ProcessName}|{item.Title}", out prev))
+            {
+                item.IsSelected = prev.IsSelected;
+                item.AutoLaunchIfMissing = prev.AutoLaunchIfMissing;
+                item.DisplayName = prev.DisplayName;
+                if (!string.IsNullOrWhiteSpace(prev.LaunchPath))
+                {
+                    item.LaunchPath = prev.LaunchPath;
+                    item.LaunchArguments = prev.LaunchArguments;
+                    item.LaunchWorkingDirectory = prev.LaunchWorkingDirectory;
+                    item.LaunchDisplayName = prev.LaunchDisplayName;
+                    item.LaunchNote = prev.LaunchNote;
+                }
+            }
+
             _windows.Add(item);
+        }
+
+        foreach (var manual in manualItems)
+        {
+            _windows.Add(manual);
         }
 
         StatusTextBlock.Text = $"Найдено пользовательских окон: {_windows.Count}";

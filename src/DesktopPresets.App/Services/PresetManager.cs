@@ -66,6 +66,12 @@ public sealed class PresetManager
                         Arguments = launchArgs,
                         WorkingDirectory = workingDir,
                         LaunchIfMissing = !isBat,
+                        WindowStyle = discovered.ShowState switch
+                        {
+                            WindowShowState.Minimized => LaunchWindowStyle.Minimized,
+                            WindowShowState.Maximized => LaunchWindowStyle.Maximized,
+                            _ => LaunchWindowStyle.Default
+                        },
                         DelayAfterMs = 500
                     };
                     actionByPath[actionKey] = action;
@@ -79,10 +85,13 @@ public sealed class PresetManager
         }
 
         var now = DateTime.UtcNow;
+        var (pinInQuickSelector, quickOrder) = GetDefaultQuickSelectorPlacement();
         var preset = new Preset
         {
             Id = Guid.NewGuid().ToString("N"),
             Name = name.Trim(),
+            IsInQuickSelector = pinInQuickSelector,
+            QuickSelectorOrder = quickOrder,
             CreatedAtUtc = now,
             UpdatedAtUtc = now,
             LaunchActions = actions,
@@ -99,10 +108,13 @@ public sealed class PresetManager
     public Preset Create(string name, IEnumerable<WindowSpec> windows)
     {
         var now = DateTime.UtcNow;
+        var (pinInQuickSelector, quickOrder) = GetDefaultQuickSelectorPlacement();
         var preset = new Preset
         {
             Id = Guid.NewGuid().ToString("N"),
             Name = name.Trim(),
+            IsInQuickSelector = pinInQuickSelector,
+            QuickSelectorOrder = quickOrder,
             CreatedAtUtc = now,
             UpdatedAtUtc = now,
             Windows = windows.Select(CloneWindow).ToList()
@@ -113,6 +125,18 @@ public sealed class PresetManager
         SortPresets();
         PresetCreated?.Invoke(preset);
         return preset;
+    }
+
+    private (bool IsInQuickSelector, int Order) GetDefaultQuickSelectorPlacement()
+    {
+        var pinned = _presets.Where(p => p.IsInQuickSelector).ToList();
+        if (pinned.Count >= 9)
+        {
+            return (false, 0);
+        }
+
+        var nextOrder = pinned.Count > 0 ? pinned.Max(p => p.QuickSelectorOrder) + 1 : 0;
+        return (true, nextOrder);
     }
 
     public void Rename(Preset preset, string newName)

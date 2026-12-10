@@ -111,6 +111,10 @@ public sealed class WindowPlacementService
                 Bottom = y - offsetY + height
             };
             NativeMethods.SetWindowPlacement(hwnd, ref placement);
+            if (!NativeMethods.IsIconic(hwnd))
+            {
+                NativeMethods.ShowWindow(hwnd, NativeMethods.SW_SHOWMINNOACTIVE);
+            }
 
             return new WindowRestoreItemResult(
                 spec,
