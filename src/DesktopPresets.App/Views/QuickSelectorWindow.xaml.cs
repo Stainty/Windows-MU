@@ -193,6 +193,14 @@ public partial class QuickSelectorWindow : Window
         _onShowAllPresets();
     }
 
+    private void OnWindowMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left && e.ButtonState == MouseButtonState.Pressed)
+        {
+            DragMove();
+        }
+    }
+
     private void OnCloseClick(object sender, RoutedEventArgs e)
     {
         Hide();

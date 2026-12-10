@@ -18,7 +18,8 @@
             BorderBrush="{DynamicResource ThemeCardBorderBrush}"
             BorderThickness="1"
             Padding="20"
-            Margin="22">
+            Margin="22"
+            MouseLeftButtonDown="OnWindowMouseLeftButtonDown">
         <Border.Effect>
             <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.4" Color="Black"/>
         </Border.Effect>
