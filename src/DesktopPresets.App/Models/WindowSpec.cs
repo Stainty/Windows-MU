@@ -85,6 +85,7 @@ public sealed class DiscoveredWindow
     public string LaunchWorkingDirectory { get; set; } = string.Empty;
     public string LaunchDisplayName { get; set; } = string.Empty;
     public string LaunchNote { get; set; } = string.Empty;
+    public LaunchAction? ManualAction { get; init; }
 
     public string ShowStateText => ShowState switch
     {
@@ -97,6 +98,11 @@ public sealed class DiscoveredWindow
     {
         get
         {
+            if (ManualAction is not null)
+            {
+                return $"{ManualAction.KindDisplay}: {ManualAction.TargetDisplay}";
+            }
+
             var fileName = string.IsNullOrWhiteSpace(LaunchPath)
                 ? "(не указано)"
                 : System.IO.Path.GetFileName(LaunchPath);

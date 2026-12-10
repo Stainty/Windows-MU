@@ -36,6 +36,29 @@ public sealed class PresetManager
 
         foreach (var discovered in selectedWindows)
         {
+            if (discovered.ManualAction is not null)
+            {
+                var manual = discovered.ManualAction;
+                var manualName = !string.IsNullOrWhiteSpace(discovered.DisplayName)
+                    ? discovered.DisplayName.Trim()
+                    : manual.Name;
+                actions.Add(new LaunchAction
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    Kind = manual.Kind,
+                    Path = manual.Path,
+                    Arguments = manual.Arguments,
+                    WorkingDirectory = manual.WorkingDirectory,
+                    LaunchIfMissing = manual.LaunchIfMissing,
+                    WindowStyle = manual.WindowStyle,
+                    Name = manualName,
+                    Url = manual.Url,
+                    Browser = manual.Browser,
+                    DelayAfterMs = manual.DelayAfterMs
+                });
+                continue;
+            }
+
             var win = discovered.ToWindowSpec();
             var launchPath = !string.IsNullOrWhiteSpace(discovered.LaunchPath)
                 ? discovered.LaunchPath

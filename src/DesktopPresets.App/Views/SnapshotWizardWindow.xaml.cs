@@ -130,79 +130,82 @@ public partial class SnapshotWizardWindow : Window
 
     private void OnAddManualClick(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog
+        var dialog = new LaunchActionDialog
         {
-            Title = "Выберите приложение (.exe) или ярлык (.lnk)",
-            Filter = "Приложения и ярлыки (*.exe;*.lnk)|*.exe;*.lnk|Все файлы (*.*)|*.*",
-            CheckFileExists = true
+            Owner = this
         };
 
-        if (dialog.ShowDialog(this) != true)
+        if (dialog.ShowDialog() != true)
         {
             return;
         }
 
-        var (success, shortcut, error) = ShortcutResolver.ResolveShortcut(dialog.FileName);
-        if (!success || shortcut is null)
+        var action = dialog.ResultAction;
+
+        if (action.Kind == LaunchActionKind.Exe && !string.IsNullOrWhiteSpace(action.Path))
         {
-            AppMessageBox.Show(
-                error ?? "Не удалось определить исполняемый файл.",
-                "Добавление приложения",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning,
-                this);
-            return;
+            var existingMatch = _windows.FirstOrDefault(w =>
+                w.Hwnd != IntPtr.Zero &&
+                (string.Equals(w.ExecutablePath, action.Path, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(w.LaunchPath, action.Path, StringComparison.OrdinalIgnoreCase)));
+
+            if (existingMatch is not null)
+            {
+                var answer = AppMessageBox.Show(
+                    $"Найдено открытое окно «{existingMatch.Title}» для этого приложения.\n\nНажмите «Да», чтобы выбрать его и применить параметры запуска, или «Нет», чтобы добавить отдельное действие запуска.",
+                    "Найдено открытое окно",
+                    MessageBoxButton.YesNoCancel,
+                    MessageBoxImage.Question,
+                    this);
+
+                if (answer == MessageBoxResult.Cancel)
+                {
+                    return;
+                }
+
+                if (answer == MessageBoxResult.Yes)
+                {
+                    existingMatch.IsSelected = true;
+                    existingMatch.AutoLaunchIfMissing = action.LaunchIfMissing;
+                    existingMatch.LaunchPath = action.Path;
+                    existingMatch.LaunchArguments = action.Arguments;
+                    existingMatch.LaunchWorkingDirectory = action.WorkingDirectory;
+                    existingMatch.LaunchNote = "Вручную";
+                    WindowsGrid.SelectedItem = existingMatch;
+                    WindowsGrid.ScrollIntoView(existingMatch);
+                    WindowsGrid.Items.Refresh();
+                    UpdateSelectAllButtonText();
+                    return;
+                }
+            }
         }
 
-        var exePath = shortcut.TargetPath;
-        // Проверяем, есть ли уже открытое окно этого приложения в списке.
-        var existingMatch = _windows.FirstOrDefault(w =>
-            string.Equals(w.ExecutablePath, exePath, StringComparison.OrdinalIgnoreCase));
-
-        if (existingMatch is not null)
-        {
-            var answer = AppMessageBox.Show(
-                $"Найдено открытое окно «{existingMatch.Title}» для этого приложения.\n\nНажмите «Да», чтобы выбрать его в списке, или «Нет», чтобы добавить новую запись без привязки к текущему окну.",
-                "Найдено открытое окно",
-                MessageBoxButton.YesNoCancel,
-                MessageBoxImage.Question,
-                this);
-
-            if (answer == MessageBoxResult.Cancel)
-            {
-                return;
-            }
-
-            if (answer == MessageBoxResult.Yes)
-            {
-                existingMatch.IsSelected = true;
-                WindowsGrid.SelectedItem = existingMatch;
-                WindowsGrid.ScrollIntoView(existingMatch);
-                WindowsGrid.Items.Refresh();
-                return;
-            }
-        }
-
-        var processName = !string.IsNullOrWhiteSpace(shortcut.ShortcutName)
-            ? shortcut.ShortcutName
-            : Path.GetFileNameWithoutExtension(exePath);
+        var displayName = action.TitleDisplay;
         var manualItem = new DiscoveredWindow
         {
             Hwnd = IntPtr.Zero,
             ProcessId = 0,
             Title = "(Добавлено вручную)",
-            DisplayName = processName,
-            ProcessName = Path.GetFileNameWithoutExtension(exePath),
-            ExecutablePath = exePath,
-            LaunchPath = exePath,
-            LaunchArguments = shortcut.Arguments,
-            LaunchWorkingDirectory = shortcut.WorkingDirectory,
-            LaunchDisplayName = processName,
+            DisplayName = displayName,
+            ProcessName = action.Kind == LaunchActionKind.Exe && !string.IsNullOrWhiteSpace(action.Path)
+                ? Path.GetFileNameWithoutExtension(action.Path)
+                : action.KindDisplay,
+            ExecutablePath = action.Path,
+            LaunchPath = action.Kind == LaunchActionKind.Url ? action.Url : action.Path,
+            LaunchArguments = action.Arguments,
+            LaunchWorkingDirectory = action.WorkingDirectory,
+            LaunchDisplayName = displayName,
+            ManualAction = action,
             ClassName = string.Empty,
             MonitorDeviceName = string.Empty,
-            MonitorLabel = "Основной монитор",
+            MonitorLabel = "Действие запуска",
             WorkAreaRelativeBounds = new RelativeBounds { X = 0.05, Y = 0.05, Width = 0.75, Height = 0.85 },
-            ShowState = WindowShowState.Normal,
+            ShowState = action.WindowStyle switch
+            {
+                LaunchWindowStyle.Minimized => WindowShowState.Minimized,
+                LaunchWindowStyle.Maximized => WindowShowState.Maximized,
+                _ => WindowShowState.Normal
+            },
             IsSelected = true,
             AutoLaunchIfMissing = true
         };
@@ -211,7 +214,7 @@ public partial class SnapshotWizardWindow : Window
         WindowsGrid.SelectedItem = manualItem;
         WindowsGrid.ScrollIntoView(manualItem);
         UpdateSelectAllButtonText();
-        StatusTextBlock.Text = $"Добавлено вручную: {processName} (всего в списке: {_windows.Count})";
+        StatusTextBlock.Text = $"Добавлено вручную: {displayName} (всего в списке: {_windows.Count})";
     }
 
     private void OnChangeLaunchFileClick(object sender, RoutedEventArgs e)
