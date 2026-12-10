@@ -286,7 +286,8 @@ public sealed class ActivationCoordinator
             {
                 progress?.Report("Размещение окон…");
                 monitors = await Task.Run(() => _monitorService.GetMonitors(), CancellationToken.None);
-                windowResults.AddRange(_placementService.ApplyMatches(finalMatches, monitors));
+                var effectiveMatches = ApplyActionWindowStyleOverrides(finalMatches, launchActions);
+                windowResults.AddRange(_placementService.ApplyMatches(effectiveMatches, monitors));
             }
         }
 
@@ -300,6 +301,69 @@ public sealed class ActivationCoordinator
             ActionResults = actionResults,
             WindowResults = windowResults
         };
+    }
+
+    private static IReadOnlyList<WindowMatchResult> ApplyActionWindowStyleOverrides(
+        IReadOnlyList<WindowMatchResult> matches,
+        IReadOnlyList<LaunchAction> launchActions)
+    {
+        return matches.Select(match =>
+        {
+            var linked = !string.IsNullOrWhiteSpace(match.Spec.LaunchActionId)
+                ? launchActions.FirstOrDefault(a => a.Id == match.Spec.LaunchActionId)
+                : null;
+
+            linked ??= launchActions.FirstOrDefault(a =>
+                a.Kind == LaunchActionKind.Exe &&
+                a.WindowStyle == LaunchWindowStyle.Minimized &&
+                MatchesSpecToAction(match.Spec, a));
+
+            if (linked?.WindowStyle == LaunchWindowStyle.Minimized &&
+                match.Spec.ShowState != WindowShowState.Minimized)
+            {
+                var overridden = new WindowSpec
+                {
+                    Id = match.Spec.Id,
+                    DisplayName = match.Spec.DisplayName,
+                    LaunchActionId = match.Spec.LaunchActionId,
+                    ExecutablePath = match.Spec.ExecutablePath,
+                    ProcessName = match.Spec.ProcessName,
+                    ClassName = match.Spec.ClassName,
+                    TitleHint = match.Spec.TitleHint,
+                    MonitorDeviceName = match.Spec.MonitorDeviceName,
+                    WorkAreaRelativeBounds = match.Spec.WorkAreaRelativeBounds,
+                    ShowState = WindowShowState.Minimized,
+                    AutoLaunchIfMissing = match.Spec.AutoLaunchIfMissing,
+                    FriendlyMonitorName = match.Spec.FriendlyMonitorName
+                };
+                return match with { Spec = overridden };
+            }
+
+            return match;
+        }).ToList();
+    }
+
+    private static bool MatchesSpecToAction(WindowSpec spec, LaunchAction action)
+    {
+        if (!string.IsNullOrWhiteSpace(spec.ExecutablePath) &&
+            !string.IsNullOrWhiteSpace(action.Path) &&
+            string.Equals(spec.ExecutablePath, action.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var processStartTarget = ExtractProcessStartTargetName(action.Arguments);
+        if (!string.IsNullOrWhiteSpace(processStartTarget) &&
+            string.Equals(spec.ProcessName, processStartTarget, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var actionDir = Path.GetDirectoryName(action.Path);
+        return !string.IsNullOrWhiteSpace(actionDir) &&
+               !IsSharedSystemFolder(actionDir) &&
+               !string.IsNullOrWhiteSpace(spec.ExecutablePath) &&
+               spec.ExecutablePath.StartsWith(actionDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task EnforceLaunchedWindowStyleAsync(
