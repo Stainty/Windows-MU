@@ -29,16 +29,19 @@ public sealed class WindowDiscovery
 
     private readonly MonitorService _monitorService = new();
 
-    public IReadOnlyList<DiscoveredWindow> DiscoverUserWindows()
+    public IReadOnlyList<DiscoveredWindow> DiscoverUserWindows(bool resolveLaunchers = true)
     {
         var monitors = _monitorService.GetMonitors();
         var currentPid = (uint)Environment.ProcessId;
         var iconCache = new Dictionary<string, ImageSource?>(StringComparer.OrdinalIgnoreCase);
+        var shortcuts = resolveLaunchers
+            ? ShortcutResolver.GetStartMenuAndDesktopShortcuts()
+            : [];
         var result = new List<DiscoveredWindow>();
 
         NativeMethods.EnumWindows((hwnd, _) =>
         {
-            if (TryCaptureWindow(hwnd, currentPid, monitors, iconCache, out var window))
+            if (TryCaptureWindow(hwnd, currentPid, monitors, iconCache, shortcuts, resolveLaunchers, out var window))
             {
                 result.Add(window);
             }
@@ -53,6 +56,8 @@ public sealed class WindowDiscovery
         uint currentPid,
         IReadOnlyList<MonitorInfoItem> monitors,
         Dictionary<string, ImageSource?> iconCache,
+        IReadOnlyList<ResolvedShortcut> shortcuts,
+        bool resolveLaunchers,
         out DiscoveredWindow window)
     {
         window = null!;
@@ -163,9 +168,11 @@ public sealed class WindowDiscovery
 
         var (exePath, processName, accessDenied) = GetProcessIdentity(pid);
         var icon = GetIconCached(exePath, iconCache);
-        var launchInfo = accessDenied
-            ? new ResolvedLaunchInfo(exePath, false, "Требуются права администратора")
-            : LauncherResolver.Resolve(exePath, processName);
+        var launchInfo = !resolveLaunchers
+            ? new ResolvedLaunchInfo(exePath, false, string.Empty)
+            : accessDenied
+                ? new ResolvedLaunchInfo(exePath, false, "Требуются права администратора")
+                : LauncherResolver.Resolve(exePath, processName, shortcuts);
 
         window = new DiscoveredWindow
         {
@@ -185,6 +192,9 @@ public sealed class WindowDiscovery
             IsSelected = !accessDenied,
             AutoLaunchIfMissing = !accessDenied && launchInfo.AutoLaunchByDefault,
             LaunchPath = launchInfo.LaunchPath,
+            LaunchArguments = launchInfo.Arguments,
+            LaunchWorkingDirectory = launchInfo.WorkingDirectory,
+            LaunchDisplayName = launchInfo.DisplayName,
             LaunchNote = launchInfo.Note
         };
 

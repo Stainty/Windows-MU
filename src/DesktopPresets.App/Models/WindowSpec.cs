@@ -81,6 +81,9 @@ public sealed class DiscoveredWindow
     public bool AutoLaunchIfMissing { get; set; } = true;
     public string DisplayName { get; set; } = string.Empty;
     public string LaunchPath { get; set; } = string.Empty;
+    public string LaunchArguments { get; set; } = string.Empty;
+    public string LaunchWorkingDirectory { get; set; } = string.Empty;
+    public string LaunchDisplayName { get; set; } = string.Empty;
     public string LaunchNote { get; set; } = string.Empty;
 
     public string ShowStateText => ShowState switch

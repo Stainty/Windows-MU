@@ -107,8 +107,8 @@ public partial class SnapshotWizardWindow : Window
             return;
         }
 
-        var (success, exePath, error) = ShortcutResolver.ResolveExecutablePath(dialog.FileName);
-        if (!success)
+        var (success, shortcut, error) = ShortcutResolver.ResolveShortcut(dialog.FileName);
+        if (!success || shortcut is null)
         {
             AppMessageBox.Show(
                 error ?? "Не удалось определить исполняемый файл.",
@@ -119,6 +119,7 @@ public partial class SnapshotWizardWindow : Window
             return;
         }
 
+        var exePath = shortcut.TargetPath;
         // Проверяем, есть ли уже открытое окно этого приложения в списке.
         var existingMatch = _windows.FirstOrDefault(w =>
             string.Equals(w.ExecutablePath, exePath, StringComparison.OrdinalIgnoreCase));
@@ -147,16 +148,21 @@ public partial class SnapshotWizardWindow : Window
             }
         }
 
-        var processName = Path.GetFileNameWithoutExtension(exePath);
+        var processName = !string.IsNullOrWhiteSpace(shortcut.ShortcutName)
+            ? shortcut.ShortcutName
+            : Path.GetFileNameWithoutExtension(exePath);
         var manualItem = new DiscoveredWindow
         {
             Hwnd = IntPtr.Zero,
             ProcessId = 0,
             Title = "(Добавлено вручную)",
             DisplayName = processName,
-            ProcessName = processName,
+            ProcessName = Path.GetFileNameWithoutExtension(exePath),
             ExecutablePath = exePath,
             LaunchPath = exePath,
+            LaunchArguments = shortcut.Arguments,
+            LaunchWorkingDirectory = shortcut.WorkingDirectory,
+            LaunchDisplayName = processName,
             ClassName = string.Empty,
             MonitorDeviceName = string.Empty,
             MonitorLabel = "Основной монитор",
@@ -199,18 +205,29 @@ public partial class SnapshotWizardWindow : Window
         }
 
         var chosenPath = dialog.FileName;
+        var chosenArgs = string.Empty;
+        var chosenWorkDir = Path.GetDirectoryName(chosenPath) ?? string.Empty;
+        var chosenName = Path.GetFileNameWithoutExtension(chosenPath);
+
         if (string.Equals(Path.GetExtension(chosenPath), ".lnk", StringComparison.OrdinalIgnoreCase))
         {
-            var (ok, resolved, err) = ShortcutResolver.ResolveExecutablePath(chosenPath);
-            if (!ok)
+            var (ok, shortcut, err) = ShortcutResolver.ResolveShortcut(chosenPath);
+            if (!ok || shortcut is null)
             {
                 AppMessageBox.Show(err ?? "Не удалось прочитать ярлык.", "Файл запуска", MessageBoxButton.OK, MessageBoxImage.Warning, this);
                 return;
             }
-            chosenPath = resolved;
+
+            chosenPath = shortcut.TargetPath;
+            chosenArgs = shortcut.Arguments;
+            chosenWorkDir = shortcut.WorkingDirectory;
+            chosenName = shortcut.ShortcutName;
         }
 
         selected.LaunchPath = chosenPath;
+        selected.LaunchArguments = chosenArgs;
+        selected.LaunchWorkingDirectory = chosenWorkDir;
+        selected.LaunchDisplayName = chosenName;
         selected.AutoLaunchIfMissing = true;
         selected.IsSelected = true;
         selected.LaunchNote = $"Вручную: {Path.GetFileName(chosenPath)}";

@@ -129,13 +129,22 @@ public partial class LaunchActionDialog : Window
             if (kind == LaunchActionKind.Exe &&
                 string.Equals(Path.GetExtension(chosen), ".lnk", StringComparison.OrdinalIgnoreCase))
             {
-                var (ok, resolved, err) = ShortcutResolver.ResolveExecutablePath(chosen);
-                if (!ok)
+                var (ok, shortcut, err) = ShortcutResolver.ResolveShortcut(chosen);
+                if (!ok || shortcut is null)
                 {
                     AppMessageBox.Show(err ?? "Не удалось прочитать ярлык.", Title, MessageBoxButton.OK, MessageBoxImage.Warning, this);
                     return;
                 }
-                chosen = resolved;
+
+                chosen = shortcut.TargetPath;
+                if (!string.IsNullOrWhiteSpace(shortcut.Arguments))
+                {
+                    ArgumentsTextBox.Text = shortcut.Arguments;
+                }
+                if (!string.IsNullOrWhiteSpace(shortcut.WorkingDirectory))
+                {
+                    WorkingDirTextBox.Text = shortcut.WorkingDirectory;
+                }
             }
 
             PathTextBox.Text = chosen;

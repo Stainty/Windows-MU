@@ -40,26 +40,35 @@ public sealed class PresetManager
             var launchPath = !string.IsNullOrWhiteSpace(discovered.LaunchPath)
                 ? discovered.LaunchPath
                 : win.ExecutablePath;
+            var launchArgs = discovered.LaunchArguments ?? string.Empty;
+            var actionKey = $"{launchPath}|{launchArgs}";
 
             if (win.AutoLaunchIfMissing && !string.IsNullOrWhiteSpace(launchPath))
             {
-                if (!actionByPath.TryGetValue(launchPath, out var action))
+                if (!actionByPath.TryGetValue(actionKey, out var action))
                 {
                     var ext = System.IO.Path.GetExtension(launchPath);
                     var isBat = string.Equals(ext, ".bat", StringComparison.OrdinalIgnoreCase) ||
                                 string.Equals(ext, ".cmd", StringComparison.OrdinalIgnoreCase);
+                    var actionName = !string.IsNullOrWhiteSpace(discovered.LaunchDisplayName)
+                        ? discovered.LaunchDisplayName
+                        : System.IO.Path.GetFileNameWithoutExtension(launchPath);
+                    var workingDir = !string.IsNullOrWhiteSpace(discovered.LaunchWorkingDirectory)
+                        ? discovered.LaunchWorkingDirectory
+                        : System.IO.Path.GetDirectoryName(launchPath) ?? string.Empty;
 
                     action = new LaunchAction
                     {
                         Id = Guid.NewGuid().ToString("N"),
                         Kind = isBat ? LaunchActionKind.Bat : LaunchActionKind.Exe,
-                        Name = System.IO.Path.GetFileNameWithoutExtension(launchPath),
+                        Name = actionName,
                         Path = launchPath,
-                        WorkingDirectory = System.IO.Path.GetDirectoryName(launchPath) ?? string.Empty,
+                        Arguments = launchArgs,
+                        WorkingDirectory = workingDir,
                         LaunchIfMissing = !isBat,
                         DelayAfterMs = 500
                     };
-                    actionByPath[launchPath] = action;
+                    actionByPath[actionKey] = action;
                     actions.Add(action);
                 }
 

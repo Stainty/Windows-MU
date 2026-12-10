@@ -70,7 +70,7 @@ public sealed class ActivationCoordinator
         try
         {
             monitors = await Task.Run(() => _monitorService.GetMonitors(), cancellationToken);
-            initialWindows = await Task.Run(() => _windowDiscovery.DiscoverUserWindows(), cancellationToken);
+            initialWindows = await Task.Run(() => _windowDiscovery.DiscoverUserWindows(resolveLaunchers: false), cancellationToken);
             runningProcessPaths = await Task.Run(GetRunningProcessPaths, cancellationToken);
         }
         catch (OperationCanceledException)
@@ -103,7 +103,7 @@ public sealed class ActivationCoordinator
                     var alreadyRunning = action.LaunchIfMissing &&
                         !string.IsNullOrWhiteSpace(action.Path) &&
                         (launchedExePaths.Contains(action.Path) ||
-                         IsApplicationAlreadyRunning(action.Path, initialWindows, runningProcessPaths));
+                         IsApplicationAlreadyRunning(action.Path, action.Arguments, initialWindows, runningProcessPaths));
 
                     if (alreadyRunning)
                     {
@@ -115,6 +115,13 @@ public sealed class ActivationCoordinator
                     }
                     else
                     {
+                        var needsWindowStyleEnforcement = action.WindowStyle is LaunchWindowStyle.Minimized or LaunchWindowStyle.Maximized;
+                        HashSet<IntPtr>? beforeHwnds = needsWindowStyleEnforcement
+                            ? (await Task.Run(() => _windowDiscovery.DiscoverUserWindows(resolveLaunchers: false), cancellationToken))
+                                .Select(w => w.Hwnd)
+                                .ToHashSet()
+                            : null;
+
                         var res = await Task.Run(() => _processLaunchService.Launch(action), cancellationToken);
                         if (res.Success && !string.IsNullOrWhiteSpace(action.Path))
                         {
@@ -126,6 +133,11 @@ public sealed class ActivationCoordinator
                             action.Kind,
                             res.Success ? ActionStepStatus.Executed : ActionStepStatus.Failed,
                             res.Message));
+
+                        if (res.Success && needsWindowStyleEnforcement && beforeHwnds is not null)
+                        {
+                            await EnforceLaunchedWindowStyleAsync(action, res.ProcessId, beforeHwnds, progress, cancellationToken);
+                        }
                     }
                 }
                 else if (action.Kind == LaunchActionKind.Bat)
@@ -191,7 +203,7 @@ public sealed class ActivationCoordinator
                 }
 
                 if (launchedExePaths.Contains(spec.ExecutablePath) ||
-                    IsApplicationAlreadyRunning(spec.ExecutablePath, initialWindows, runningProcessPaths))
+                    IsApplicationAlreadyRunning(spec.ExecutablePath, string.Empty, initialWindows, runningProcessPaths))
                 {
                     continue;
                 }
@@ -234,7 +246,7 @@ public sealed class ActivationCoordinator
 
             while (true)
             {
-                var liveWindows = await Task.Run(() => _windowDiscovery.DiscoverUserWindows(), CancellationToken.None);
+                var liveWindows = await Task.Run(() => _windowDiscovery.DiscoverUserWindows(resolveLaunchers: false), CancellationToken.None);
                 var timedOut = DateTime.UtcNow >= deadline;
                 finalMatches = _matcher.Match(windows, liveWindows, allowSplashFallback: timedOut);
 
@@ -279,8 +291,146 @@ public sealed class ActivationCoordinator
         };
     }
 
+    private async Task EnforceLaunchedWindowStyleAsync(
+        LaunchAction action,
+        int? launchedPid,
+        HashSet<IntPtr> beforeHwnds,
+        IProgress<string>? progress,
+        CancellationToken cancellationToken)
+    {
+        var actionLabel = action.WindowStyle == LaunchWindowStyle.Minimized ? "сворачивания" : "разворачивания";
+        progress?.Report($"Ожидание окна для {actionLabel}: {action.TitleDisplay}…");
+
+        var appliedHwnds = new HashSet<IntPtr>();
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        DateTime? settleDeadline = null;
+
+        while (DateTime.UtcNow < deadline && (settleDeadline is null || DateTime.UtcNow < settleDeadline.Value))
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+
+            var liveWindows = await Task.Run(() => _windowDiscovery.DiscoverUserWindows(resolveLaunchers: false), CancellationToken.None);
+            foreach (var win in liveWindows)
+            {
+                if (beforeHwnds.Contains(win.Hwnd) || appliedHwnds.Contains(win.Hwnd) || win.IsAccessDenied)
+                {
+                    continue;
+                }
+
+                if (!MatchesLaunchedAction(win, action, launchedPid))
+                {
+                    continue;
+                }
+
+                var cmd = action.WindowStyle == LaunchWindowStyle.Minimized
+                    ? NativeMethods.SW_SHOWMINNOACTIVE
+                    : NativeMethods.SW_SHOWMAXIMIZED;
+
+                NativeMethods.ShowWindow(win.Hwnd, cmd);
+                appliedHwnds.Add(win.Hwnd);
+
+                // Даём немного времени на случай, если приложение сначала показало сплеш/апдейтер, а затем открыло основное окно (как Steam).
+                settleDeadline ??= DateTime.UtcNow + TimeSpan.FromSeconds(2);
+            }
+
+            try
+            {
+                await Task.Delay(250, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+    }
+
+    private static bool MatchesLaunchedAction(DiscoveredWindow win, LaunchAction action, int? launchedPid)
+    {
+        if (launchedPid.HasValue && win.ProcessId == launchedPid.Value)
+        {
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(action.Path) &&
+            string.Equals(win.ExecutablePath, action.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var processStartTarget = ExtractProcessStartTargetName(action.Arguments);
+        if (!string.IsNullOrWhiteSpace(processStartTarget) &&
+            string.Equals(win.ProcessName, processStartTarget, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var actionDir = Path.GetDirectoryName(action.Path);
+        if (!string.IsNullOrWhiteSpace(actionDir) &&
+            !IsSharedSystemFolder(actionDir) &&
+            !string.IsNullOrWhiteSpace(win.ExecutablePath) &&
+            win.ExecutablePath.StartsWith(actionDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsSharedSystemFolder(string dir)
+    {
+        var normalized = dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var systemDir = Environment.SystemDirectory.TrimEnd(Path.DirectorySeparatorChar);
+        var windowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows).TrimEnd(Path.DirectorySeparatorChar);
+        var progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles).TrimEnd(Path.DirectorySeparatorChar);
+        var progFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86).TrimEnd(Path.DirectorySeparatorChar);
+
+        return string.Equals(normalized, systemDir, StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(normalized, windowsDir, StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(normalized, progFiles, StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(normalized, progFilesX86, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? ExtractProcessStartTargetName(string? arguments)
+    {
+        if (string.IsNullOrWhiteSpace(arguments))
+        {
+            return null;
+        }
+
+        const string marker = "--processStart";
+        var idx = arguments.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0)
+        {
+            return null;
+        }
+
+        var rest = arguments[(idx + marker.Length)..].TrimStart(' ', '=');
+        if (string.IsNullOrWhiteSpace(rest))
+        {
+            return null;
+        }
+
+        string token;
+        if (rest.StartsWith('"'))
+        {
+            var endQuote = rest.IndexOf('"', 1);
+            token = endQuote > 1 ? rest[1..endQuote] : rest.Trim('"');
+        }
+        else
+        {
+            var endSpace = rest.IndexOf(' ');
+            token = endSpace > 0 ? rest[..endSpace] : rest;
+        }
+
+        return Path.GetFileNameWithoutExtension(token);
+    }
+
     private static bool IsApplicationAlreadyRunning(
         string exePath,
+        string arguments,
         IReadOnlyList<DiscoveredWindow> initialWindows,
         HashSet<string> runningProcessPaths)
     {
@@ -290,6 +440,14 @@ public sealed class ActivationCoordinator
         }
 
         if (runningProcessPaths.Contains(exePath))
+        {
+            return true;
+        }
+
+        var processStartTarget = ExtractProcessStartTargetName(arguments);
+        if (!string.IsNullOrWhiteSpace(processStartTarget) &&
+            (initialWindows.Any(w => string.Equals(w.ProcessName, processStartTarget, StringComparison.OrdinalIgnoreCase)) ||
+             runningProcessPaths.Any(p => string.Equals(Path.GetFileNameWithoutExtension(p), processStartTarget, StringComparison.OrdinalIgnoreCase))))
         {
             return true;
         }
