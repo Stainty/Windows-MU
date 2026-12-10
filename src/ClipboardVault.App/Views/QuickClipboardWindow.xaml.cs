@@ -5,8 +5,10 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using ClipboardVault.App.Models;
 using ClipboardVault.Core.History;
+using ClipboardVault.Infrastructure.Services;
 
 namespace ClipboardVault.App.Views;
 
@@ -16,14 +18,21 @@ public partial class QuickClipboardWindow : Window
     private const int WmLButtonDown = 0x0201;
     private const int WmRButtonDown = 0x0204;
     private const int WmMButtonDown = 0x0207;
+    private const int VkLButton = 0x01;
+    private const int VkRButton = 0x02;
+    private const int VkMButton = 0x04;
 
     private readonly List<EntryListItem> _items = new();
     private readonly NativeMethods.LowLevelMouseProc _outsideMouseProc;
+    private readonly DispatcherTimer _outsideWatchTimer;
     private Func<ClipboardEntry, IntPtr, Task>? _pasteEntryAction;
     private IntPtr _targetWindowHandle;
     private IntPtr _outsideMouseHook;
     private IntPtr _windowHwnd;
     private bool _isSyncingScroll;
+    private bool _wasActivatedOnShow;
+    private bool _prevMouseButtonsDown;
+    private DateTime _shownAtUtc;
     private int _selectedIndex;
 
     public bool AllowClose { get; set; }
@@ -32,7 +41,12 @@ public partial class QuickClipboardWindow : Window
     {
         InitializeComponent();
         _outsideMouseProc = OutsideMouseHookCallback;
-        Deactivated += (_, _) => HidePopup();
+        _outsideWatchTimer = new DispatcherTimer(DispatcherPriority.Input)
+        {
+            Interval = TimeSpan.FromMilliseconds(80)
+        };
+        _outsideWatchTimer.Tick += OnOutsideWatchTick;
+        Deactivated += (_, _) => HidePopup("deactivated");
         Closing += OnWindowClosing;
     }
 
@@ -69,14 +83,18 @@ public partial class QuickClipboardWindow : Window
         PositionNearCursorPhysical();
         InstallOutsideClickHook();
 
-        if (_windowHwnd != IntPtr.Zero)
-        {
-            NativeMethods.SetForegroundWindow(_windowHwnd);
-        }
+        _shownAtUtc = DateTime.UtcNow;
+        _prevMouseButtonsDown = IsAnyMouseButtonDown();
+        _wasActivatedOnShow = ForceForegroundActivation(_windowHwnd);
+        _outsideWatchTimer.Start();
 
         Activate();
         Focus();
         Dispatcher.BeginInvoke(SyncExternalScrollBar);
+
+        SafeDiagnosticLogger.LogEvent(
+            "quick-popup-show",
+            $"hwnd=0x{_windowHwnd.ToInt64():X} hook={(_outsideMouseHook != IntPtr.Zero)} activated={_wasActivatedOnShow} fgMatch={NativeMethods.GetForegroundWindow() == _windowHwnd}");
     }
 
     private void PositionNearCursorPhysical()
@@ -310,6 +328,86 @@ public partial class QuickClipboardWindow : Window
         }
     }
 
+    private void OnOutsideWatchTick(object? sender, EventArgs e)
+    {
+        if (!IsVisible || _windowHwnd == IntPtr.Zero)
+        {
+            _outsideWatchTimer.Stop();
+            return;
+        }
+
+        bool anyDown = IsAnyMouseButtonDown();
+        bool justPressed = anyDown && !_prevMouseButtonsDown;
+        _prevMouseButtonsDown = anyDown;
+
+        if (justPressed &&
+            NativeMethods.GetCursorPos(out POINT pt) &&
+            NativeMethods.GetWindowRect(_windowHwnd, out RECT rect))
+        {
+            bool inside = pt.X >= rect.Left && pt.X <= rect.Right && pt.Y >= rect.Top && pt.Y <= rect.Bottom;
+            if (!inside)
+            {
+                HidePopup("timer-outside-click");
+                return;
+            }
+        }
+
+        if (_wasActivatedOnShow &&
+            (DateTime.UtcNow - _shownAtUtc).TotalMilliseconds > 180 &&
+            NativeMethods.GetForegroundWindow() != _windowHwnd)
+        {
+            HidePopup("timer-foreground-changed");
+        }
+    }
+
+    private static bool IsAnyMouseButtonDown()
+    {
+        return (NativeMethods.GetAsyncKeyState(VkLButton) & 0x8000) != 0 ||
+               (NativeMethods.GetAsyncKeyState(VkRButton) & 0x8000) != 0 ||
+               (NativeMethods.GetAsyncKeyState(VkMButton) & 0x8000) != 0;
+    }
+
+    private static bool ForceForegroundActivation(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        if (NativeMethods.GetForegroundWindow() == hwnd)
+        {
+            return true;
+        }
+
+        if (NativeMethods.SetForegroundWindow(hwnd))
+        {
+            return true;
+        }
+
+        IntPtr currentFg = NativeMethods.GetForegroundWindow();
+        uint currentThread = NativeMethods.GetCurrentThreadId();
+        uint fgThread = currentFg != IntPtr.Zero ? NativeMethods.GetWindowThreadProcessId(currentFg, out _) : 0;
+
+        bool attached = false;
+        try
+        {
+            if (fgThread != 0 && fgThread != currentThread)
+            {
+                attached = NativeMethods.AttachThreadInput(currentThread, fgThread, true);
+            }
+
+            NativeMethods.BringWindowToTop(hwnd);
+            return NativeMethods.SetForegroundWindow(hwnd);
+        }
+        finally
+        {
+            if (attached)
+            {
+                NativeMethods.AttachThreadInput(currentThread, fgThread, false);
+            }
+        }
+    }
+
     private void InstallOutsideClickHook()
     {
         if (_outsideMouseHook != IntPtr.Zero)
@@ -324,6 +422,10 @@ public partial class QuickClipboardWindow : Window
             : IntPtr.Zero;
 
         _outsideMouseHook = NativeMethods.SetWindowsHookEx(WhMouseLl, _outsideMouseProc, moduleHandle, 0);
+        if (_outsideMouseHook == IntPtr.Zero)
+        {
+            SafeDiagnosticLogger.LogError("quick-popup-hook", new Win32Exception(Marshal.GetLastWin32Error()));
+        }
     }
 
     private void UninstallOutsideClickHook()
@@ -337,7 +439,7 @@ public partial class QuickClipboardWindow : Window
 
     private IntPtr OutsideMouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0 && _windowHwnd != IntPtr.Zero)
+        if (nCode >= 0 && _windowHwnd != IntPtr.Zero && IsVisible)
         {
             int msg = wParam.ToInt32();
             if (msg is WmLButtonDown or WmRButtonDown or WmMButtonDown)
@@ -351,7 +453,7 @@ public partial class QuickClipboardWindow : Window
                                   hookStruct.Pt.Y <= rect.Bottom;
                     if (!inside)
                     {
-                        Dispatcher.BeginInvoke(HidePopup);
+                        Dispatcher.BeginInvoke(() => HidePopup("hook-outside-click"));
                     }
                 }
             }
@@ -360,17 +462,20 @@ public partial class QuickClipboardWindow : Window
         return NativeMethods.CallNextHookEx(_outsideMouseHook, nCode, wParam, lParam);
     }
 
-    private void HidePopup()
+    private void HidePopup(string reason = "manual")
     {
+        _outsideWatchTimer.Stop();
         UninstallOutsideClickHook();
         if (IsVisible)
         {
+            SafeDiagnosticLogger.LogEvent("quick-popup-hide", $"reason={reason}");
             Hide();
         }
     }
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
+        _outsideWatchTimer.Stop();
         UninstallOutsideClickHook();
         if (!AllowClose)
         {
@@ -459,5 +564,25 @@ public partial class QuickClipboardWindow : Window
 
         [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
         public static extern IntPtr GetModuleHandle(string? lpModuleName);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool BringWindowToTop(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+        [DllImport("kernel32.dll")]
+        public static extern uint GetCurrentThreadId();
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, [MarshalAs(UnmanagedType.Bool)] bool fAttach);
+
+        [DllImport("user32.dll")]
+        public static extern short GetAsyncKeyState(int vKey);
     }
 }

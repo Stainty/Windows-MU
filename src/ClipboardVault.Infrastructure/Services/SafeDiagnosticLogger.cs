@@ -18,6 +18,16 @@ public static class SafeDiagnosticLogger
 
     public static void LogError(string stage, Exception exception)
     {
+        WriteLine($"[ERROR] stage={stage} type={exception.GetType().FullName} hresult=0x{exception.HResult:X8}");
+    }
+
+    public static void LogEvent(string stage, string details)
+    {
+        WriteLine($"[INFO] stage={stage} {details}");
+    }
+
+    private static void WriteLine(string content)
+    {
         try
         {
             lock (SyncLock)
@@ -33,7 +43,7 @@ public static class SafeDiagnosticLogger
                     File.Delete(LogFilePath);
                 }
 
-                string line = $"{DateTimeOffset.UtcNow:O} [ERROR] stage={stage} type={exception.GetType().FullName} hresult=0x{exception.HResult:X8}{Environment.NewLine}";
+                string line = $"{DateTimeOffset.UtcNow:O} {content}{Environment.NewLine}";
                 File.AppendAllText(LogFilePath, line);
             }
         }
