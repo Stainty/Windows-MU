@@ -297,6 +297,25 @@ public partial class SnapshotWizardWindow : Window
             return;
         }
 
+        var hasAutoLaunchBrowser = selected.Any(w =>
+            w.AutoLaunchIfMissing &&
+            LauncherResolver.IsBrowserProcess(w.ProcessName));
+
+        if (hasAutoLaunchBrowser)
+        {
+            var confirmBrowser = AppMessageBox.Show(
+                "В снимок выбраны окна браузера.\n\nDesktop Presets не сохраняет вкладки и историю браузера, поэтому при автозапуске откроется пустой браузер. Нужные ссылки (URL) можно добавить в пресет отдельно через кнопку добавления URL.\n\nСоздать пресет с выбранными окнами?",
+                "Браузеры в снимке",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Information,
+                this);
+
+            if (confirmBrowser != MessageBoxResult.Yes)
+            {
+                return;
+            }
+        }
+
         ConfirmedPresetName = presetName;
         ConfirmedDiscoveredWindows = selected;
 

@@ -25,6 +25,23 @@ public static class LauncherResolver
         "pwsh"
     };
 
+    private static readonly HashSet<string> BrowserProcesses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "chrome",
+        "msedge",
+        "firefox",
+        "opera",
+        "browser",
+        "brave",
+        "vivaldi",
+        "zen",
+        "waterfox",
+        "chromium"
+    };
+
+    public static bool IsBrowserProcess(string? processName) =>
+        !string.IsNullOrWhiteSpace(processName) && BrowserProcesses.Contains(processName);
+
     public static ResolvedLaunchInfo Resolve(
         string executablePath,
         string processName,
@@ -83,6 +100,11 @@ public static class LauncherResolver
             return new ResolvedLaunchInfo(executablePath, false, "Дочерний процесс Steam — укажите steam.exe");
         }
 
+        var isBrowser = IsBrowserProcess(processName);
+        var defaultNote = isBrowser
+            ? "откроется пустой браузер; нужные URL добавьте отдельно"
+            : string.Empty;
+
         // 3. Универсальный поиск ярлыка меню «Пуск» / рабочего стола для найденного EXE (сохраняет аргументы и имя).
         var matchedShortcut = FindShortcutByTarget(availableShortcuts, executablePath);
         if (matchedShortcut is not null && !string.IsNullOrWhiteSpace(matchedShortcut.Arguments))
@@ -90,7 +112,7 @@ public static class LauncherResolver
             return new ResolvedLaunchInfo(
                 matchedShortcut.TargetPath,
                 true,
-                $"Ярлык: {matchedShortcut.ShortcutName}",
+                isBrowser ? defaultNote : $"Ярлык: {matchedShortcut.ShortcutName}",
                 matchedShortcut.Arguments,
                 matchedShortcut.WorkingDirectory,
                 matchedShortcut.ShortcutName);
@@ -99,7 +121,7 @@ public static class LauncherResolver
         return new ResolvedLaunchInfo(
             executablePath,
             true,
-            string.Empty,
+            defaultNote,
             WorkingDirectory: Path.GetDirectoryName(executablePath) ?? string.Empty,
             DisplayName: matchedShortcut?.ShortcutName ?? Path.GetFileNameWithoutExtension(executablePath));
     }
