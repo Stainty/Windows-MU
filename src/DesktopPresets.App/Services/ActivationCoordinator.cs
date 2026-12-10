@@ -83,6 +83,7 @@ public sealed class ActivationCoordinator
         }
 
         var launchedExePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var styleEnforcementTasks = new List<Task>();
 
         // 1. Последовательно выполняем LaunchActions.
         foreach (var action in launchActions)
@@ -136,7 +137,7 @@ public sealed class ActivationCoordinator
 
                         if (res.Success && needsWindowStyleEnforcement && beforeHwnds is not null)
                         {
-                            await EnforceLaunchedWindowStyleAsync(action, res.ProcessId, beforeHwnds, progress, cancellationToken);
+                            styleEnforcementTasks.Add(EnforceLaunchedWindowStyleAsync(action, res.ProcessId, beforeHwnds, cancellationToken));
                         }
                     }
                 }
@@ -177,6 +178,16 @@ public sealed class ActivationCoordinator
                     wasCancelled = true;
                     break;
                 }
+            }
+        }
+
+        if (!wasCancelled && styleEnforcementTasks.Count > 0)
+        {
+            var pending = styleEnforcementTasks.Where(t => !t.IsCompleted).ToList();
+            if (pending.Count > 0)
+            {
+                progress?.Report("Применение свёрнутого/развёрнутого состояния окон…");
+                await Task.WhenAll(pending);
             }
         }
 
@@ -295,27 +306,46 @@ public sealed class ActivationCoordinator
         LaunchAction action,
         int? launchedPid,
         HashSet<IntPtr> beforeHwnds,
-        IProgress<string>? progress,
         CancellationToken cancellationToken)
     {
-        var actionLabel = action.WindowStyle == LaunchWindowStyle.Minimized ? "сворачивания" : "разворачивания";
-        progress?.Report($"Ожидание окна для {actionLabel}: {action.TitleDisplay}…");
+        var targetShowState = action.WindowStyle == LaunchWindowStyle.Minimized
+            ? WindowShowState.Minimized
+            : WindowShowState.Maximized;
+        var cmd = action.WindowStyle == LaunchWindowStyle.Minimized
+            ? NativeMethods.SW_SHOWMINNOACTIVE
+            : NativeMethods.SW_SHOWMAXIMIZED;
 
-        var appliedHwnds = new HashSet<IntPtr>();
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-        DateTime? settleDeadline = null;
+        var startUtc = DateTime.UtcNow;
+        var noWindowDeadline = startUtc + TimeSpan.FromSeconds(8);
+        var hardDeadline = startUtc + TimeSpan.FromSeconds(14);
+        DateTime? quietDeadline = null;
+        var trackedHwnds = new Dictionary<IntPtr, DateTime>();
 
-        while (DateTime.UtcNow < deadline && (settleDeadline is null || DateTime.UtcNow < settleDeadline.Value))
+        while (DateTime.UtcNow < hardDeadline)
         {
             if (cancellationToken.IsCancellationRequested)
             {
                 break;
             }
 
+            if (quietDeadline.HasValue)
+            {
+                if (DateTime.UtcNow >= quietDeadline.Value)
+                {
+                    break;
+                }
+            }
+            else if (DateTime.UtcNow >= noWindowDeadline)
+            {
+                break;
+            }
+
             var liveWindows = await Task.Run(() => _windowDiscovery.DiscoverUserWindows(resolveLaunchers: false), CancellationToken.None);
+            var now = DateTime.UtcNow;
+
             foreach (var win in liveWindows)
             {
-                if (beforeHwnds.Contains(win.Hwnd) || appliedHwnds.Contains(win.Hwnd) || win.IsAccessDenied)
+                if (beforeHwnds.Contains(win.Hwnd) || win.IsAccessDenied)
                 {
                     continue;
                 }
@@ -325,20 +355,24 @@ public sealed class ActivationCoordinator
                     continue;
                 }
 
-                var cmd = action.WindowStyle == LaunchWindowStyle.Minimized
-                    ? NativeMethods.SW_SHOWMINNOACTIVE
-                    : NativeMethods.SW_SHOWMAXIMIZED;
+                if (!trackedHwnds.TryGetValue(win.Hwnd, out var firstSeenUtc))
+                {
+                    trackedHwnds[win.Hwnd] = now;
+                    firstSeenUtc = now;
+                    // Продлеваем ожидание на случай поздних окон (например, основное окно Steam и окна рекламы/новостей).
+                    quietDeadline = now + TimeSpan.FromSeconds(3.5);
+                }
 
-                NativeMethods.ShowWindow(win.Hwnd, cmd);
-                appliedHwnds.Add(win.Hwnd);
-
-                // Даём немного времени на случай, если приложение сначала показало сплеш/апдейтер, а затем открыло основное окно (как Steam).
-                settleDeadline ??= DateTime.UtcNow + TimeSpan.FromSeconds(2);
+                // В первые 3 секунды жизни окна повторно применяем стиль, если приложение само развернуло его после создания.
+                if ((now - firstSeenUtc).TotalSeconds <= 3.0 && win.ShowState != targetShowState)
+                {
+                    NativeMethods.ShowWindow(win.Hwnd, cmd);
+                }
             }
 
             try
             {
-                await Task.Delay(250, cancellationToken);
+                await Task.Delay(200, cancellationToken);
             }
             catch (OperationCanceledException)
             {
