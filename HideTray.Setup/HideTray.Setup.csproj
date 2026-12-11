@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\HideTray\Assets\app.ico</ApplicationIcon>
+    <AssemblyName>Setup</AssemblyName>
+    <RootNamespace>HideTray.Setup</RootNamespace>
+    <PublishReadyToRun>true</PublishReadyToRun>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="..\HideTray\Assets\app.ico" Link="Assets\app.ico" />
+    <Page Include="..\HideTray\Themes\DarkTheme.xaml" Link="Themes\DarkTheme.xaml" />
+    <Compile Include="..\HideTray\Services\AutostartService.cs" Link="Services\AutostartService.cs" />
+    <EmbeddedResource Include="payload.zip" Condition="Exists('payload.zip')" />
+  </ItemGroup>
+
+</Project>
