@@ -340,6 +340,11 @@ public sealed class VaultFileRepository : IVaultRepository
 
         foreach (string file in Directory.EnumerateFiles(VaultStoragePaths.ObjectsDirectory))
         {
+            if (file.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             AtomicFileHelper.TryDeleteFile(file);
         }
     }

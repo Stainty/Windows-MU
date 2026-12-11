@@ -586,6 +586,7 @@ public sealed class HistoryService : IDisposable
 
                 _repository.SaveManifest(vaultKey, emptyManifest);
                 _manifest = emptyManifest;
+                _sessionEpoch++;
                 _repository.DeleteAllObjectFiles();
             }
             finally
