@@ -368,7 +368,7 @@ namespace FastFolders.Core.Storage
             }
             catch (Exception ex)
             {
-                _library.Database.UpdateOperationStatus(op.Id, OperationStatus.Failed, ex.Message);
+                TryMarkOperationFailed(op.Id, ex.Message);
                 if (File.Exists(destFullPath))
                 {
                     try { File.Delete(destFullPath); } catch { }
@@ -449,7 +449,7 @@ namespace FastFolders.Core.Storage
             }
             catch (Exception ex)
             {
-                _library.Database.UpdateOperationStatus(op.Id, OperationStatus.Failed, ex.Message);
+                TryMarkOperationFailed(op.Id, ex.Message);
                 if (File.Exists(destFullPath))
                 {
                     try { File.Delete(destFullPath); } catch { }
@@ -543,7 +543,7 @@ namespace FastFolders.Core.Storage
             }
             catch (Exception ex)
             {
-                _library.Database.UpdateOperationStatus(op.Id, OperationStatus.Failed, ex.Message);
+                TryMarkOperationFailed(op.Id, ex.Message);
                 if (Directory.Exists(destFullPath))
                 {
                     if (movedDirectly)
@@ -731,6 +731,18 @@ namespace FastFolders.Core.Storage
             _library.Database.DeleteItem(item.Id);
             _library.Log($"[Delete] Элемент '{item.DisplayName}' ({item.Id}) успешно перемещен в Корзину и удален из базы.");
             return true;
+        }
+
+        private void TryMarkOperationFailed(string opId, string errorMessage)
+        {
+            try
+            {
+                _library.Database.UpdateOperationStatus(opId, OperationStatus.Failed, errorMessage);
+            }
+            catch (Exception dbEx)
+            {
+                _library.Log($"[Import] Не удалось обновить статус операции {opId}: {dbEx.Message}");
+            }
         }
     }
 }
